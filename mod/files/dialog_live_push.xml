@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout android:layout_width="fill_parent" android:layout_height="fill_parent"
+  xmlns:android="http://schemas.android.com/apk/res/android">
+    <LinearLayout android:layout_gravity="center" android:orientation="vertical" android:background="@drawable/shape_dialog_bg_main" android:padding="@dimen/vs_30" android:layout_width="@dimen/vs_440" android:layout_height="wrap_content">
+        <TextView android:textSize="@dimen/ts_26" android:textStyle="bold" android:textColor="@color/color_FFFFFF" android:gravity="center" android:layout_width="fill_parent" android:layout_height="wrap_content" android:text="扫码推送直播源" />
+        <TextView android:textSize="@dimen/ts_18" android:textColor="@color/color_6CFFFFFF" android:gravity="center" android:layout_width="fill_parent" android:layout_height="wrap_content" android:layout_marginTop="@dimen/vs_6" android:layout_marginBottom="@dimen/vs_20" android:text="手机与电视连接同一局域网后扫码" />
+        <FrameLayout android:layout_gravity="center_horizontal" android:background="@drawable/shape_qr_container" android:padding="@dimen/vs_10" android:layout_width="@dimen/vs_240" android:layout_height="@dimen/vs_240">
+            <ImageView android:layout_gravity="center" android:id="@id/ivLivePushQr" android:layout_width="fill_parent" android:layout_height="fill_parent" android:contentDescription="直播源推送二维码" />
+        </FrameLayout>
+        <TextView android:textSize="@dimen/ts_20" android:textColor="@color/color_FFFFFF" android:gravity="center" android:id="@id/tvLivePushAddress" android:background="@drawable/shape_settings_inset" android:paddingLeft="@dimen/vs_16" android:paddingTop="@dimen/vs_12" android:paddingRight="@dimen/vs_16" android:paddingBottom="@dimen/vs_12" android:layout_width="fill_parent" android:layout_height="wrap_content" android:layout_marginTop="@dimen/vs_20" />
+        <TextView android:textSize="@dimen/ts_16" android:textColor="@color/color_6CFFFFFF" android:gravity="center" android:layout_width="fill_parent" android:layout_height="wrap_content" android:layout_marginTop="@dimen/vs_14" android:text="填写直播源地址并提交后，电视会自动添加该源" />
+        <TextView android:textSize="@dimen/ts_20" android:textColor="@color/color_FFFFFF" android:gravity="center" android:layout_gravity="center_horizontal" android:id="@id/btnLivePushClose" android:background="@drawable/button_dialog_main" android:paddingLeft="@dimen/vs_28" android:paddingTop="@dimen/vs_10" android:paddingRight="@dimen/vs_28" android:paddingBottom="@dimen/vs_10" android:focusable="true" android:clickable="true" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="@dimen/vs_16" android:text="关闭" />
+    </LinearLayout>
+</FrameLayout>

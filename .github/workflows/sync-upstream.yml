@@ -1,0 +1,238 @@
+name: Sync upstream and release mod
+
+on:
+  schedule:
+    - cron: '37 */6 * * *'
+  workflow_dispatch:
+    inputs:
+      force:
+        description: 'Rebuild even if this release already exists'
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: zmovie-upstream-sync
+  cancel-in-progress: false
+
+jobs:
+  build-release:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 90
+    steps:
+      - name: Check out mod repository
+        uses: actions/checkout@v4
+
+      - name: Resolve latest upstream release
+        id: upstream
+        run: |
+          python3 - <<'PY'
+          import json, urllib.request
+          req = urllib.request.Request(
+              'https://api.github.com/repos/zongchenghuan0318/TVBox-fashion-UI/releases/latest',
+              headers={'Accept': 'application/vnd.github+json', 'User-Agent': 'ZMovie-Mod-Sync'})
+          with urllib.request.urlopen(req, timeout=30) as r:
+              data = json.load(r)
+          open('upstream_release.json', 'w', encoding='utf-8').write(json.dumps(data, ensure_ascii=False))
+          print(data.get('tag_name'))
+          PY
+          TAG="$(python3 -c "import json; print(json.load(open('upstream_release.json'))['tag_name'])")"
+          if [ -z "$TAG" ]; then echo "No upstream release found"; exit 1; fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+
+      - name: Check whether this version was already published
+        id: existing
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${{ steps.upstream.outputs.tag }}"
+          FORCE="${{ inputs.force }}"
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+            if [ "$FORCE" = "true" ]; then
+              gh release delete "$TAG" --repo "$GITHUB_REPOSITORY" --yes
+              git push "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" ":refs/tags/${TAG}" || true
+              echo "exists=false" >> "$GITHUB_OUTPUT"
+            fi
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Download upstream source
+        if: steps.existing.outputs.exists != 'true'
+        run: |
+          TAG="${{ steps.upstream.outputs.tag }}"
+          curl -fL --retry 3 "https://github.com/zongchenghuan0318/TVBox-fashion-UI/archive/refs/tags/${TAG}.tar.gz" -o upstream.tar.gz
+          mkdir src
+          tar -xzf upstream.tar.gz -C src --strip-components=1
+
+      - name: Apply Z影视 mod
+        if: steps.existing.outputs.exists != 'true'
+        run: python3 mod/apply.py src
+
+      - name: Read version metadata
+        if: steps.existing.outputs.exists != 'true'
+        id: meta
+        run: |
+          python3 - <<'PY'
+          import os, re
+          text = open('src/app/build.gradle', encoding='utf-8').read()
+          vc = re.search(r'versionCode\s+(\d+)', text)
+          vn = re.search(r"versionName\s+'([0-9]+\.[0-9]+\.[0-9]+)'", text)
+          if not vc or not vn:
+              raise SystemExit('Cannot read versionCode/versionName from app/build.gradle')
+          out = {
+              'version_code': vc.group(1),
+              'version_name': vn.group(1),
+              'tag': 'v' + vn.group(1),
+              'upstream_tag': os.environ['UPSTREAM_TAG'],
+          }
+          with open('build-meta.json', 'w', encoding='utf-8') as f:
+              import json; json.dump(out, f, ensure_ascii=False, indent=2)
+          with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as f:
+              f.write(f"version_code={out['version_code']}\n")
+              f.write(f"version_name={out['version_name']}\n")
+              f.write(f"tag={out['tag']}\n")
+          print(out)
+          PY
+        env:
+          UPSTREAM_TAG: ${{ steps.upstream.outputs.tag }}
+
+      - name: Set up Android SDK
+        if: steps.existing.outputs.exists != 'true'
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android platform and build tools
+        if: steps.existing.outputs.exists != 'true'
+        run: |
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager "platforms;android-30" "build-tools;30.0.3" >/dev/null
+
+      - name: Set up JDK 11
+        if: steps.existing.outputs.exists != 'true'
+        uses: actions/setup-java@v3
+        with:
+          distribution: temurin
+          java-version: '11'
+
+      - name: Set up Python 3.8 for Chaquopy
+        if: steps.existing.outputs.exists != 'true'
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.8'
+
+      - name: Prepare signing and local properties
+        if: steps.existing.outputs.exists != 'true'
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ZMOVIE_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ZMOVIE_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ZMOVIE_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ZMOVIE_KEY_PASSWORD }}
+          CERT_SHA256: ${{ secrets.ZMOVIE_CERT_SHA256 }}
+        run: |
+          set -e
+          test -n "$KEYSTORE_BASE64"
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > src/release.keystore
+          cat > src/release-signing.properties <<EOF
+          storeFile=release.keystore
+          storePassword=${KEYSTORE_PASSWORD}
+          keyAlias=${KEY_ALIAS}
+          keyPassword=${KEY_PASSWORD}
+          certSha256=${CERT_SHA256}
+          EOF
+          PYTHON38="$(command -v python3.8)"
+          test -n "$PYTHON38"
+          cat > src/local.properties <<EOF
+          sdk.dir=${ANDROID_HOME}
+          chaquopy.buildPython=${PYTHON38}
+          EOF
+          chmod +x src/gradlew
+          echo "Build environment ready"
+
+      - name: Build release APK
+        if: steps.existing.outputs.exists != 'true'
+        working-directory: src
+        env:
+          GRADLE_OPTS: -Dorg.gradle.daemon=false
+        run: ./gradlew assembleRelease --no-daemon --stacktrace
+
+      - name: Verify and stage APK
+        if: steps.existing.outputs.exists != 'true'
+        run: |
+          set -e
+          APK="$(find src/app/build/outputs/apk/release -maxdepth 1 -name '*.apk' | head -1)"
+          test -n "$APK"
+          cp "$APK" Z.apk
+          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)"
+          "$APKSIGNER" verify --print-certs Z.apk
+          AAPT="$(find "$ANDROID_HOME/build-tools" -name aapt | sort -V | tail -1)"
+          "$AAPT" dump badging Z.apk | head -3
+
+      - name: Build update.json and release notes
+        if: steps.existing.outputs.exists != 'true'
+        env:
+          VERSION_CODE: ${{ steps.meta.outputs.version_code }}
+          VERSION_NAME: ${{ steps.meta.outputs.version_name }}
+          RELEASE_TAG: ${{ steps.meta.outputs.tag }}
+          UPSTREAM_TAG: ${{ steps.upstream.outputs.tag }}
+        run: |
+          python3 - <<'PY'
+          import hashlib, json, os
+          from pathlib import Path
+          apk = Path('Z.apk')
+          upstream = json.loads(Path('upstream_release.json').read_text(encoding='utf-8'))
+          version_name = os.environ['VERSION_NAME']
+          tag = os.environ['RELEASE_TAG']
+          repo = os.environ['GITHUB_REPOSITORY']
+          base = f'https://github.com/{repo}/releases/download/{tag}/Z.apk'
+          body = (upstream.get('body') or f'# {version_name}').strip()
+          note = (
+              '> 此安装包由 GitHub Actions 自动同步上游源码构建，并保留本修改版功能。\n'
+              '> 手机扫码推送直播源、应用内更新都继续可用；后续更新由本仓库发布。\n\n'
+          )
+          changelog = note + body
+          manifest = {
+              'versionCode': int(os.environ['VERSION_CODE']),
+              'versionName': version_name,
+              'changelog': changelog,
+              'apkUrl': base,
+              'apkUrlFallback': base,
+              'sha256': hashlib.sha256(apk.read_bytes()).hexdigest(),
+              'size': apk.stat().st_size,
+          }
+          Path('update.json').write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding='utf-8')
+          notes = (
+              f'# Z影视 {version_name} 修改版\n\n'
+              f'- 上游版本：{os.environ.get("UPSTREAM_TAG", tag)}\n'
+              '- 保留修改：手机/平板扫码推送直播源到电视\n'
+              '- 更新通道：本仓库 Releases（应用内检查更新、下载、校验、覆盖安装）\n\n'
+              f'## 上游更新说明\n\n{body}\n'
+          )
+          Path('release-notes.md').write_text(notes, encoding='utf-8')
+          print(json.dumps(manifest, ensure_ascii=False, indent=2))
+          PY
+
+      - name: Publish GitHub release
+        if: steps.existing.outputs.exists != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ steps.meta.outputs.tag }}
+          VERSION_NAME: ${{ steps.meta.outputs.version_name }}
+        run: |
+          gh release create "$RELEASE_TAG" Z.apk update.json \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "Z影视 ${VERSION_NAME} 修改版" \
+            --notes-file release-notes.md
+          gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY"
+
+      - name: Upload workflow artifacts on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: failed-build-logs
+          path: |
+            src/app/build/outputs/logs/
+          if-no-files-found: ignore
