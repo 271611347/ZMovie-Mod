@@ -357,6 +357,90 @@ def patch_activity_layout(root: Path) -> None:
     write(root, rel, text)
 
 
+def patch_source_categories_and_nav(root: Path) -> None:
+    """Restore source-specific categories/filters and keep navigation visible.
+
+    Upstream 1.7.33 replaced every source's category list with five fixed
+    official categories. Their filters only partially map to the fallback
+    feeds, which makes filtering appear broken for all collect sources. The
+    old source-driven category pipeline is restored here.
+    """
+    home_rel = "app/src/main/java/com/github/tvbox/osc/ui/activity/HomeActivity.java"
+    text = read(root, home_rel)
+
+    if "OfficialCategoryFeed.buildOfficialCategories" in text:
+        text = replace_once(
+            text,
+            "        List<MovieSort.SortData> sortDataList = OfficialCategoryFeed.buildOfficialCategories(true);\n",
+            "        List<MovieSort.SortData> sortDataList = DefaultConfig.adjustSort(\"\", new ArrayList<>(), true);\n",
+            "HomeActivity initial source categories",
+        )
+        text = replace_once(
+            text,
+            "            applyCategoryList(OfficialCategoryFeed.buildOfficialCategories(true), absXml);\n",
+            "            applyCategoryList(mapped, absXml);\n",
+            "HomeActivity live source categories",
+        )
+        text = replace_once(
+            text,
+            "            applyCategoryList(OfficialCategoryFeed.buildOfficialCategories(true), cachedHome);\n",
+            "            applyCategoryList(DefaultConfig.adjustSort(source.getKey(), readCachedCategories(source), true), cachedHome);\n",
+            "HomeActivity cached source categories",
+        )
+
+    if "OfficialCategoryFeed.buildOfficialCategories" in text:
+        die("HomeActivity still uses fixed official categories")
+    if "applyCategoryList(mapped, absXml);" not in text:
+        die("HomeActivity source category application not found")
+
+    # The immersive layout fades the top navigation away after 3.5s. Treat it
+    # as the permanently-visible Apple TV top bar so navigation never hides,
+    # including when an older install stored style 3.
+    old_layout = "    public void applyLayoutStyle(int mode) {\n        this.mCurrentLayoutStyle = mode;\n"
+    if "if (mode == HawkConfig.HOME_LAYOUT_IMMERSIVE)" not in text:
+        text = replace_once(
+            text,
+            old_layout,
+            "    public void applyLayoutStyle(int mode) {\n"
+            "        if (mode == HawkConfig.HOME_LAYOUT_IMMERSIVE) {\n"
+            "            mode = HawkConfig.HOME_LAYOUT_APPLE_TV;\n"
+            "            try { Hawk.put(HawkConfig.HOME_LAYOUT_STYLE, mode); } catch (Throwable ignored) {}\n"
+            "        }\n"
+            "        this.mCurrentLayoutStyle = mode;\n",
+            "HomeActivity invisible navigation",
+        )
+    write(root, home_rel, text)
+
+    hawk_rel = "app/src/main/java/com/github/tvbox/osc/util/HawkConfig.java"
+    hawk = read(root, hawk_rel)
+    hawk = replace_once(
+        hawk,
+        "    public static final int HOME_LAYOUT_DEFAULT = HOME_LAYOUT_IMMERSIVE; // 默认使用极简全屏画报沉浸\n",
+        "    public static final int HOME_LAYOUT_DEFAULT = HOME_LAYOUT_APPLE_TV; // 默认使用常驻顶部导航\n",
+        "HawkConfig default layout",
+    )
+    write(root, hawk_rel, hawk)
+
+
+def bump_mod_version_code(root: Path) -> None:
+    """Keep our build code ahead of the same upstream version for hotfixes."""
+    rel = "app/build.gradle"
+    text = read(root, rel)
+    match = re.search(r"versionCode\s+(\d+)", text)
+    if not match:
+        die("build.gradle versionCode not found")
+    upstream_code = int(match.group(1))
+    offset = int(CONFIG.get("version_code_offset", 0))
+    if offset <= 0:
+        die("version_code_offset must be positive")
+    new_code = upstream_code + offset
+    if new_code <= upstream_code:
+        die("invalid mod versionCode")
+    text = re.sub(r"(versionCode\s+)\d+", rf"\g<1>{new_code}", text, count=1)
+    write(root, rel, text)
+    print(f"versionCode: {upstream_code} -> {new_code}")
+
+
 def patch_build_gradle(root: Path) -> None:
     rel = "app/build.gradle"
     text = read(root, rel)
@@ -394,7 +478,9 @@ def main() -> None:
     patch_live_source_manager(root)
     patch_live_activity(root)
     patch_activity_layout(root)
+    patch_source_categories_and_nav(root)
     patch_build_gradle(root)
+    bump_mod_version_code(root)
     add_mod_files(root)
     print("mod applied successfully")
 
