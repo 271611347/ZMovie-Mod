@@ -1,0 +1,90 @@
+    private void initViewModel() {
+        sourceViewModel = new ViewModelProvider(this).get(SourceViewModel.class);
+        sourceViewModel.listResult.observe(getViewLifecycleOwner(), new Observer<AbsXml>() {
+            @Override
+            public void onChanged(AbsXml absXml) {
+                if (sourceViewModel.getLastPostedCategoryRequestId() != activePageRequestId) return;
+                categoryHandler.removeCallbacks(firstPageTimeout);
+                pageRequestInFlight = false;
+                boolean wasSilentRefresh = silentRefreshingPageOne;
+                silentRefreshingPageOne = false;
+                int count = (absXml == null || absXml.movie == null || absXml.movie.videoList == null)
+                        ? -1 : absXml.movie.videoList.size();
+                L.w("gridFeed page=" + mPage + " count=" + count + " maxPage=" + maxPage);
+                List<Movie.Video> displayList = (absXml == null || absXml.movie == null || absXml.movie.videoList == null)
+                        ? new ArrayList<>() : applyClientFilter(absXml.movie.videoList);
+                if (absXml == null || absXml.movie == null || absXml.movie.videoList == null) {
+                    if (wasSilentRefresh) return;
+                    if (mPage == 1) {
+                        if (trySwitchToBackupSource()) return;
+                        showEmpty();
+                        showCategoryStatus("加载失败，请检查网络或重试", true);
+                    } else mGridAdapter.loadMoreFail();
+                    return;
+                }
+                if (absXml.movie.videoList.size() > 0) {
+                    if (wasSilentRefresh) {
+                        CATEGORY_PAGE_CACHE.put(buildPageCacheKey(),
+                                new CacheEntry(absXml.movie.videoList, absXml.movie.pagecount, System.currentTimeMillis()));
+                        if (mPage == 2 && mGridAdapter != null && mGridView != null
+                                && mGridView.computeVerticalScrollOffset() <= 16) {
+                            mGridAdapter.setNewData(displayList);
+                        }
+                        maxPage = absXml.movie.pagecount;
+                        return;
+                    }
+                    if (mPage == 1) {
+                        boolean restoreFocus = mCategoryRetry.hasFocus();
+                        showSuccess();
+                        mGridAdapter.setNewData(displayList);
+                        CATEGORY_PAGE_CACHE.put(buildPageCacheKey(),
+                                new CacheEntry(absXml.movie.videoList, absXml.movie.pagecount, System.currentTimeMillis()));
+                        showCategoryStatus("", false);
+                        if (restoreFocus) mGridView.post(() -> focusRememberedItem());
+                    } else {
+                        if (!ClientFilter.hasSelection(mSortData.filterSelect)) {
+                            mGridAdapter.addData(displayList);
+                        } else {
+                            HashSet<String> existingKeys = new HashSet<>();
+                            for (Movie.Video existing : mGridAdapter.getData()) {
+                                if (existing == null) continue;
+                                existingKeys.add((existing.id == null ? "" : existing.id)
+                                        + "|" + (existing.name == null ? "" : existing.name));
+                            }
+                            ArrayList<Movie.Video> extra = new ArrayList<>();
+                            for (Movie.Video video : displayList) {
+                                if (video == null) continue;
+                                String key = (video.id == null ? "" : video.id)
+                                        + "|" + (video.name == null ? "" : video.name);
+                                if (existingKeys.add(key)) extra.add(video);
+                            }
+                            if (!extra.isEmpty()) mGridAdapter.addData(extra);
+                        }
+                    }
+                    mPage++;
+                    maxPage = absXml.movie.pagecount;
+                } else {
+                    if (wasSilentRefresh) return;
+                    if (mPage == 1) {
+                        showEmpty();
+                        showCategoryStatus(mSortData.filters.isEmpty() ? "暂无内容，可稍后重新加载"
+                                : "暂无匹配内容，可调整或重置筛选", true);
+                        mCategoryRetry.setText("重新加载");
+                    }
+                }
+                if (mPage > maxPage || absXml.movie.videoList.isEmpty()) {
+                    mGridAdapter.loadMoreEnd();
+                } else {
+                    mGridAdapter.loadMoreComplete();
+                }
+                if (mSortData != null && ClientFilter.active(mSortData.filterSelect)
+                        && mGridAdapter != null && mGridAdapter.getData().isEmpty()
+                        && !absXml.movie.videoList.isEmpty()
+                        && mPage <= maxPage && autoFilterPages < 4) {
+                    autoFilterPages++;
+                    triggerNextPageLoad();
+                }
+            }
+        });
+    }
+

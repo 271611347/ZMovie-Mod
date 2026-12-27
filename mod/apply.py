@@ -48,6 +48,19 @@ def replace_once(text: str, old: str, new: str, label: str) -> str:
     return text.replace(old, new, 1)
 
 
+def replace_method_between(text: str, start_marker: str, end_marker: str,
+                           replacement: str, label: str) -> str:
+    start = text.find(start_marker)
+    end = text.find(end_marker, start + len(start_marker)) if start >= 0 else -1
+    if start < 0 or end < 0 or end <= start:
+        die(f"{label}: method anchors missing")
+    return text[:start] + replacement + text[end:]
+
+
+def snippet(name: str) -> str:
+    return (MOD_DIR / "files" / "snippets" / name).read_text(encoding="utf-8")
+
+
 def patch_update_client(root: Path) -> None:
     rel = "app/src/main/java/com/github/tvbox/osc/util/UpdateClient.java"
     text = read(root, rel)
@@ -441,6 +454,135 @@ def bump_mod_version_code(root: Path) -> None:
     print(f"versionCode: {upstream_code} -> {new_code}")
 
 
+def patch_client_side_filter(root: Path) -> None:
+    """Port the old modified APK's 影视仓-style filter (ClientFilter).
+
+    The upstream application only exposes filters supplied by the source's own
+    category metadata and its filter button is never shown. The old build added
+    generic Year/Area/Type conditions to every category, made the filter button
+    visible, and fetched/scan all pages before filtering locally. Port all of
+    that behaviour here so every source can be filtered on phone and TV.
+    """
+    util = MOD_DIR / "files" / "ClientFilter.java"
+    target = root / "app/src/main/java/com/github/tvbox/osc/util/ClientFilter.java"
+    shutil.copyfile(util, target)
+    print("added ClientFilter.java")
+
+    grid_rel = "app/src/main/java/com/github/tvbox/osc/ui/fragment/GridFragment.java"
+    grid = read(root, grid_rel)
+    if "import com.github.tvbox.osc.util.ClientFilter;" not in grid:
+        grid = replace_once(
+            grid,
+            "import com.github.tvbox.osc.ui.tv.widget.LoadMoreView;\n",
+            "import com.github.tvbox.osc.ui.tv.widget.LoadMoreView;\n"
+            "import com.github.tvbox.osc.util.ClientFilter;\n",
+            "GridFragment ClientFilter import",
+        )
+    if "import java.util.HashSet;" not in grid:
+        grid = replace_once(
+            grid,
+            "import java.util.ArrayList;\n",
+            "import java.util.ArrayList;\nimport java.util.HashSet;\n",
+            "GridFragment HashSet import",
+        )
+    if "private int autoFilterPages;" not in grid:
+        grid = replace_once(
+            grid,
+            "    private int lastFocusedPosition;\n",
+            "    private int lastFocusedPosition;\n    private int autoFilterPages;\n",
+            "GridFragment autoFilterPages field",
+        )
+
+    grid = replace_method_between(
+        grid,
+        "    public GridFragment setArguments(MovieSort.SortData sortData) {",
+        "    public String getCategoryIdentity() {",
+        snippet("grid_setArguments.java"),
+        "GridFragment.setArguments",
+    )
+    grid = replace_method_between(
+        grid,
+        "    public void updateCategoryData(MovieSort.SortData data) {",
+        "    @Override\n    protected int getLayoutResID() {",
+        snippet("grid_updateCategoryData.java"),
+        "GridFragment.updateCategoryData",
+    )
+    grid = replace_once(
+        grid,
+        "            mGridAdapter.setNewData(new ArrayList<>(cachedVideos));\n",
+        "            mGridAdapter.setNewData(new ArrayList<>(applyClientFilter(cachedVideos)));\n",
+        "GridFragment cached filter",
+    )
+    grid = replace_method_between(
+        grid,
+        "    private void updateFilterSummary() {",
+        "    private void showCategoryStatus(",
+        snippet("grid_updateFilterSummary.java"),
+        "GridFragment.updateFilterSummary",
+    )
+    grid = replace_method_between(
+        grid,
+        "    private void initData() {",
+        "    private void setupGridLayout() {",
+        snippet("grid_initData.java"),
+        "GridFragment.initData",
+    )
+    grid = replace_method_between(
+        grid,
+        "    private void initViewModel() {",
+        "    @Override\n    protected void onReload() {",
+        snippet("grid_initViewModel.java"),
+        "GridFragment.initViewModel",
+    )
+    if "private List<Movie.Video> applyClientFilter" not in grid:
+        grid = replace_once(
+            grid,
+            "    public boolean showFilter() {\n",
+            snippet("grid_applyClientFilter.java") + "    public boolean showFilter() {\n",
+            "GridFragment applyClientFilter insertion",
+        )
+    if "ClientFilter.ensure(mSortData.filters);" not in grid:
+        die("GridFragment: ClientFilter.ensure not present")
+    if "mCategoryFilter.setVisibility" not in grid:
+        die("GridFragment: filter button visibility not restored")
+    write(root, grid_rel, grid)
+
+    svm_rel = "app/src/main/java/com/github/tvbox/osc/viewmodel/SourceViewModel.java"
+    svm = read(root, svm_rel)
+    if "import com.github.tvbox.osc.util.ClientFilter;" not in svm:
+        svm = replace_once(
+            svm,
+            "import com.github.tvbox.osc.util.DefaultConfig;\n",
+            "import com.github.tvbox.osc.util.ClientFilter;\n"
+            "import com.github.tvbox.osc.util.DefaultConfig;\n",
+            "SourceViewModel ClientFilter import",
+        )
+    if "import java.util.HashSet;" not in svm:
+        svm = replace_once(
+            svm,
+            "import java.util.HashMap;\n",
+            "import java.util.HashMap;\nimport java.util.HashSet;\n",
+            "SourceViewModel HashSet import",
+        )
+    svm = replace_method_between(
+        svm,
+        "    public int getMovieList(MovieSort.SortData sortData, int page) {",
+        "    private static String sanitizeHttpUrl(",
+        snippet("svm_getMovieList.java"),
+        "SourceViewModel.getMovieList",
+    )
+    if "private void loadSpiderFilteredAll(" not in svm:
+        svm = replace_once(
+            svm,
+            "    private MovieSort.SortFilter getSortFilter(JsonObject obj) {",
+            snippet("svm_filter_helpers.java")
+            + "    private MovieSort.SortFilter getSortFilter(JsonObject obj) {",
+            "SourceViewModel filter helpers insertion",
+        )
+    write(root, svm_rel, svm)
+    print("ported old client-side filter and full-page scanning")
+
+
 def patch_build_gradle(root: Path) -> None:
     rel = "app/build.gradle"
     text = read(root, rel)
@@ -477,6 +619,18 @@ def verify_mod_semantics(root: Path) -> None:
         ("source category result is not applied", "applyCategoryList(mapped, absXml);" not in home),
         ("filter dialog missing from category grid", "GridFilterDialog" not in grid),
         ("grid filter API missing", "showFilter()" not in grid),
+        ("client filter implementation missing",
+         not (root / "app/src/main/java/com/github/tvbox/osc/util/ClientFilter.java").is_file()),
+        ("grid does not install client filters",
+         "ClientFilter.ensure(" not in grid),
+        ("grid filter button is forced hidden",
+         "mCategoryFilter.setVisibility(mSortData.filters.isEmpty() ? View.GONE : View.VISIBLE);" not in grid),
+        ("grid does not filter displayed data locally",
+         "private List<Movie.Video> applyClientFilter" not in grid),
+        ("source view model does not full-scan spider sources",
+         "loadSpiderFilteredAll(" not in view_model),
+        ("source view model does not full-scan CMS sources",
+         "loadCmsFilteredAll(" not in view_model),
         ("source filters are not copied from source metadata",
          "category.filters = new ArrayList<>(hit.filters);" not in default_config),
         ("spider categories no longer receive selected filters",
@@ -507,6 +661,7 @@ def main() -> None:
     patch_live_activity(root)
     patch_activity_layout(root)
     patch_source_categories_and_nav(root)
+    patch_client_side_filter(root)
     patch_build_gradle(root)
     bump_mod_version_code(root)
     add_mod_files(root)
