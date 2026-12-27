@@ -2,7 +2,7 @@ name: Sync upstream and release mod
 
 on:
   schedule:
-    - cron: '37 */6 * * *'
+    - cron: '17,47 * * * *'
   workflow_dispatch:
     inputs:
       force:
