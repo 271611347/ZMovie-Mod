@@ -463,6 +463,34 @@ def add_mod_files(root: Path) -> None:
     print("added dialog_live_push.xml and live_push.html")
 
 
+def verify_mod_semantics(root: Path) -> None:
+    """Fail the sync instead of publishing a build that regressed filters/nav."""
+    home = read(root, "app/src/main/java/com/github/tvbox/osc/ui/activity/HomeActivity.java")
+    grid = read(root, "app/src/main/java/com/github/tvbox/osc/ui/fragment/GridFragment.java")
+    default_config = read(root, "app/src/main/java/com/github/tvbox/osc/util/DefaultConfig.java")
+    view_model = read(root, "app/src/main/java/com/github/tvbox/osc/viewmodel/SourceViewModel.java")
+    hawk = read(root, "app/src/main/java/com/github/tvbox/osc/util/HawkConfig.java")
+
+    checks = [
+        ("fixed official categories still replace source categories",
+         "OfficialCategoryFeed.buildOfficialCategories" in home),
+        ("source category result is not applied", "applyCategoryList(mapped, absXml);" not in home),
+        ("filter dialog missing from category grid", "GridFilterDialog" not in grid),
+        ("grid filter API missing", "showFilter()" not in grid),
+        ("source filters are not copied from source metadata",
+         "category.filters = new ArrayList<>(hit.filters);" not in default_config),
+        ("spider categories no longer receive selected filters",
+         "spider.categoryContent" not in view_model and "sp.categoryContent" not in view_model),
+        ("default home layout is not the permanent top navigation",
+         "HOME_LAYOUT_DEFAULT = HOME_LAYOUT_APPLE_TV" not in hawk),
+        ("immersive layout is not folded to permanent navigation",
+         "mode = HawkConfig.HOME_LAYOUT_APPLE_TV;" not in home),
+    ]
+    failed = [message for message, bad in checks if bad]
+    if failed:
+        die("; ".join(failed))
+
+
 def main() -> None:
     if len(sys.argv) != 2:
         die("usage: apply.py <upstream-source-dir>")
@@ -482,6 +510,7 @@ def main() -> None:
     patch_build_gradle(root)
     bump_mod_version_code(root)
     add_mod_files(root)
+    verify_mod_semantics(root)
     print("mod applied successfully")
 
 
