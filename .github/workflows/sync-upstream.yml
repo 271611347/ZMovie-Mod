@@ -200,7 +200,8 @@ jobs:
           body = (upstream.get('body') or f'# {version_name}').strip()
           note = (
               '> 此安装包由 GitHub Actions 自动同步上游源码构建，并保留本修改版功能。\n'
-              '> 手机扫码推送直播源、应用内更新都继续可用；后续更新由本仓库发布。\n\n'
+              '> 手机扫码推送直播源、应用内更新都继续可用；后续更新由本仓库发布。\n'
+              '> 本版修复：恢复所有点播源的分类筛选；首页导航默认常驻、不自动隐藏。\n\n'
           )
           changelog = note + body
           manifest = {
@@ -217,6 +218,8 @@ jobs:
               f'# Z影视 {version_name} 修改版\n\n'
               f'- 上游版本：{os.environ.get("UPSTREAM_TAG", tag)}\n'
               '- 保留修改：手机/平板扫码推送直播源到电视\n'
+              '- 修复：恢复所有点播源的分类与筛选\n'
+              '- 修复：首页导航默认常驻顶部，不自动隐藏\n'
               '- 更新通道：本仓库 Releases（应用内检查更新、下载、校验、覆盖安装）\n\n'
               f'## 上游更新说明\n\n{body}\n'
           )
