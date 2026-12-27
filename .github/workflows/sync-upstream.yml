@@ -101,6 +101,13 @@ jobs:
         env:
           UPSTREAM_TAG: ${{ steps.upstream.outputs.tag }}
 
+      - name: Set up JDK 17 for Android SDK tools
+        if: steps.existing.outputs.exists != 'true'
+        uses: actions/setup-java@v3
+        with:
+          distribution: temurin
+          java-version: '17'
+
       - name: Set up Android SDK
         if: steps.existing.outputs.exists != 'true'
         uses: android-actions/setup-android@v3
