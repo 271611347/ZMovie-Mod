@@ -132,7 +132,7 @@ def patch_extra_sites(root: Path) -> None:
         lines.append(
             f'            {{"{java_string(key)}", "{java_string(name)}", "{java_string(api)}"}},'
         )
-    lines.append("    }")
+    lines.append("    };")
     text = text[:start] + "\n".join(lines) + text[end + 2:]
     write(root, rel, text)
 
