@@ -22,6 +22,7 @@
                     } else mGridAdapter.loadMoreFail();
                     return;
                 }
+                boolean filtering = ClientFilter.hasSelection(mSortData.filterSelect);
                 if (absXml.movie.videoList.size() > 0) {
                     if (wasSilentRefresh) {
                         CATEGORY_PAGE_CACHE.put(buildPageCacheKey(),
@@ -42,7 +43,7 @@
                         showCategoryStatus("", false);
                         if (restoreFocus) mGridView.post(() -> focusRememberedItem());
                     } else {
-                        if (!ClientFilter.hasSelection(mSortData.filterSelect)) {
+                        if (!filtering) {
                             mGridAdapter.addData(displayList);
                         } else {
                             HashSet<String> existingKeys = new HashSet<>();
@@ -65,22 +66,30 @@
                     maxPage = absXml.movie.pagecount;
                 } else {
                     if (wasSilentRefresh) return;
-                    if (mPage == 1) {
+                    if (filtering) {
+                        // 这一窗口没有命中，但后面窗口可能还有；推进页码继续找，直到扫完源站全部分页
+                        mPage++;
+                        maxPage = Math.max(1, absXml.movie.pagecount);
+                        showCategoryStatus("正在筛选全部分类内容，请稍候…", false);
+                    } else if (mPage == 1) {
                         showEmpty();
                         showCategoryStatus(mSortData.filters.isEmpty() ? "暂无内容，可稍后重新加载"
                                 : "暂无匹配内容，可调整或重置筛选", true);
                         mCategoryRetry.setText("重新加载");
                     }
                 }
-                if (mPage > maxPage || absXml.movie.videoList.isEmpty()) {
+                if (mPage > maxPage || (absXml.movie.videoList.isEmpty() && !filtering)) {
                     mGridAdapter.loadMoreEnd();
+                    if (mGridAdapter.getData().isEmpty()) {
+                        showEmpty();
+                        showCategoryStatus("暂无匹配内容，可调整或重置筛选", true);
+                        mCategoryRetry.setText("重新加载");
+                    }
                 } else {
                     mGridAdapter.loadMoreComplete();
                 }
-                if (mSortData != null && ClientFilter.active(mSortData.filterSelect)
-                        && mGridAdapter != null && mGridAdapter.getData().isEmpty()
-                        && !absXml.movie.videoList.isEmpty()
-                        && mPage <= maxPage && autoFilterPages < 4) {
+                if (filtering && mGridAdapter != null && mGridAdapter.getData().isEmpty()
+                        && mPage <= maxPage && autoFilterPages < 1000) {
                     autoFilterPages++;
                     triggerNextPageLoad();
                 }

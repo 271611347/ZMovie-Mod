@@ -36,7 +36,7 @@
         categoryHandler.removeCallbacks(firstPageTimeout);
         boolean filterScan = ClientFilter.hasSelection(mSortData.filterSelect);
         showCategoryStatus(filterScan ? "正在筛选全部分类内容，请稍候…" : "正在加载分类内容…", false);
-        categoryHandler.postDelayed(firstPageTimeout, filterScan ? 300000L : 10000L);
+        categoryHandler.postDelayed(firstPageTimeout, filterScan ? 420000L : 10000L);
         if (mPage == 1) mGridAdapter.setNewData(new ArrayList<>());
         L.w("gridFeed start sort=" + (mSortData == null ? "null" : mSortData.name)
                 + " id=" + (mSortData == null ? "" : mSortData.id)
