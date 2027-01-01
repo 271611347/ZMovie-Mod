@@ -7,6 +7,7 @@ on:
 
 permissions:
   contents: write
+  actions: write
 
 concurrency:
   group: zmovie-source-health
@@ -24,13 +25,22 @@ jobs:
         run: python3 scripts/check_sources.py
 
       - name: Commit refreshed source list
+        id: commit
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add sources/live.json sources/status.md
           if git diff --cached --quiet; then
             echo "source list unchanged"
+            echo "changed=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           git commit -m "Refresh verified CMS sources"
           git push
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+
+      - name: Trigger rebuild so the new list reaches the APK
+        if: steps.commit.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run sync-upstream.yml --repo "$GITHUB_REPOSITORY" -f force=true
