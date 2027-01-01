@@ -32,7 +32,7 @@ DEFAULT_EXTRA_SITES = [
     ("jszy", "极速┃影视", "https://jszyapi.com/api.php/provide/vod/"),
 ]
 SOURCES_LIVE = REPO_ROOT / "sources" / "live.json"
-MAX_EXTRA_SITES = 10
+MAX_EXTRA_SITES = 16
 
 
 def die(message: str) -> None:
@@ -106,6 +106,14 @@ def load_extra_sites() -> list:
     if not entries:
         print("sources/live.json empty, using default EXTRA_SITES")
         return list(DEFAULT_EXTRA_SITES)
+    # 原默认 4 个采集源即便这次探活慢一点也保留（探活只按延迟取前 10）
+    for key, name, api in DEFAULT_EXTRA_SITES:
+        if len(entries) >= MAX_EXTRA_SITES:
+            break
+        if api.rstrip("/") in seen_api:
+            continue
+        seen_api.add(api.rstrip("/"))
+        entries.append((key, name, api))
     print(f"EXTRA_SITES from live.json: {len(entries)}")
     return entries
 
