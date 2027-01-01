@@ -24,3 +24,9 @@ jobs:
       - name: Verify full coverage against ground truth
         timeout-minutes: 30
         run: python3 scripts/verify_full.py
+
+      - name: Inventory all built-in sources
+        run: python3 scripts/probe_all_sources.py
+
+      - name: Inventory config-library CMS sites
+        run: python3 scripts/probe_config.py
