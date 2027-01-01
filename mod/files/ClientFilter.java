@@ -32,11 +32,12 @@ public final class ClientFilter {
     private static final Pattern YEAR_PATTERN = Pattern.compile("(19\\d{2}|20\\d{2})");
     private static final Pattern SPLIT_PATTERN = Pattern.compile("[\\s/|,，、;；·]+");
 
-    /** 地区别名组：第一项是界面上的取值，其余是源数据里可能出现的写法（含英文）。 */
+    /** 地区别名组：第一项是界面上的取值，其余是源数据里可能出现的写法（含英文）。
+     *  香港/台湾/澳门排在大陆前面，保证「中国台湾」这类写法先归到具体地区。 */
     private static final String[][] AREA_ALIASES = {
-            {"大陆", "大陆", "中国大陆", "中国", "内地", "国产", "国语", "普通话", "汉语", "中文", "华语", "china", "mainland"},
             {"香港", "香港", "港", "粤语", "广东话", "hongkong", "hk"},
             {"台湾", "台湾", "台", "闽南语", "台语", "taiwan"},
+            {"大陆", "大陆", "中国大陆", "中国", "内地", "国产", "国语", "普通话", "汉语", "中文", "华语", "china", "mainland"},
             {"美国", "美国", "美", "英语", "英文", "usa", "united states", "america"},
             {"韩国", "韩国", "韩", "韩语", "韩文", "korea"},
             {"日本", "日本", "日", "日语", "日文", "japan"},
@@ -49,6 +50,9 @@ public final class ClientFilter {
             {"加拿大", "加拿大", "加", "canada"},
             {"澳大利亚", "澳大利亚", "澳洲", "澳", "australia"},
     };
+
+    /** 这些写法不属于大陆，选「大陆」时要排除。 */
+    private static final String[] NOT_MAINLAND = {"台湾", "香港", "澳门"};
 
     /** 类型别名组：第一项是界面上的取值（含英文写法，匹配时统一转小写）。 */
     private static final String[][] TYPE_ALIASES = {
@@ -320,6 +324,13 @@ public final class ClientFilter {
         String[] aliases = aliasesFor(AREA_ALIASES, want);
         for (String candidate : candidates) {
             String lower = candidate.toLowerCase(java.util.Locale.ROOT);
+            if ("大陆".equals(want)) {
+                boolean excluded = false;
+                for (String spot : NOT_MAINLAND) {
+                    if (lower.contains(spot)) { excluded = true; break; }
+                }
+                if (excluded) continue;
+            }
             for (String alias : aliases) {
                 if (alias.length() > 0 && lower.contains(alias.toLowerCase(java.util.Locale.ROOT))) return true;
             }

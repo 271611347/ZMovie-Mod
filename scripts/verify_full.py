@@ -22,9 +22,9 @@ MAX_YEAR = 2028
 WORKERS = 24
 
 AREA_ALIASES = [
-    ["大陆", "大陆", "中国大陆", "中国", "内地", "国产", "国语", "普通话", "汉语", "中文", "华语", "china", "mainland"],
     ["香港", "香港", "港", "粤语", "广东话", "hongkong", "hk"],
     ["台湾", "台湾", "台", "闽南语", "台语", "taiwan"],
+    ["大陆", "大陆", "中国大陆", "中国", "内地", "国产", "国语", "普通话", "汉语", "中文", "华语", "china", "mainland"],
     ["美国", "美国", "美", "英语", "英文", "usa", "united states", "america"],
     ["韩国", "韩国", "韩", "韩语", "韩文", "korea"],
     ["日本", "日本", "日", "日语", "日文", "japan"],
@@ -140,9 +140,12 @@ def match_dim(v, key, want):
                         break
         if not cands:
             return False
-        for alias in aliases_for(AREA_ALIASES, want):
-            for c in cands:
-                if alias.lower() in c.lower():
+        for c in cands:
+            low = c.lower()
+            if want == "大陆" and any(s in low for s in ("台湾", "香港", "澳门")):
+                continue
+            for alias in aliases_for(AREA_ALIASES, want):
+                if alias.lower() in low:
                     return True
         return False
     if key == "client_type":
