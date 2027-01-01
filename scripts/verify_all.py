@@ -11,6 +11,7 @@ import re
 import subprocess
 import sys
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
@@ -19,7 +20,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 UA = "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120.0 Mobile Safari/537.36"
 CACHE = {}
-WORKERS = 12
+WORKERS = 4
 TIMEOUT = 20
 MAX_FULL_SCAN_PAGES = 8000
 MAX_TV_SCAN_PAGES = 1500
@@ -95,13 +96,19 @@ def fetch(api, params):
     sep = "&" if "?" in api else "?"
     url = api + sep + urllib.parse.urlencode(params)
     last = None
-    for attempt in range(5):
+    for attempt in range(6):
         try:
             req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "application/json,*/*"})
             with urllib.request.urlopen(req, timeout=TIMEOUT) as resp:
                 data = json.loads(resp.read(3_000_000).decode("utf-8", "replace"))
             CACHE[key] = data
+            time.sleep(0.06)
             return data
+        except urllib.error.HTTPError as exc:
+            last = exc
+            if exc.code == 400:
+                raise
+            time.sleep(2.0 * (attempt + 1))
         except Exception as exc:  # noqa: BLE001
             last = exc
             time.sleep(0.8 * (attempt + 1))
