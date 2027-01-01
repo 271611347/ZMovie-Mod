@@ -33,7 +33,11 @@ def main():
         try:
             data = json.loads(text)
         except Exception:
-            print(f"== {url}: not JSON len={len(text)} head={text[:80]!r}", flush=True)
+            import re
+            links = re.findall(r'https?://[^"\'<>\s]+', text)
+            links = [l for l in links if l.endswith(".json") or "config" in l.lower() or "api" in l.lower() or "tvbox" in l.lower()]
+            print(f"== {url}: not JSON len={len(text)} head={text[:160]!r}", flush=True)
+            print("   links:", links[:20], flush=True)
             continue
         sites = data.get("sites") or []
         kinds = {}
