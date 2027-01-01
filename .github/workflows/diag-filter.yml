@@ -20,3 +20,7 @@ jobs:
 
       - name: Probe t + year/area combos
         run: python3 scripts/diag_combo.py
+
+      - name: Verify full coverage against ground truth
+        timeout-minutes: 30
+        run: python3 scripts/verify_full.py

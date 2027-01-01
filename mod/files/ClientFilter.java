@@ -17,12 +17,12 @@ import java.util.regex.Pattern;
  * 通用筛选：年份 / 地区 / 类型。
  *
  * 取数顺序：
- * 1. 选中的条件先按 CMS 查询参数（year / area / class）随列表请求发给源站；
+ * 1. 类型先映射成源站自己的分类 id（SourceViewModel），年份/地区按 year/area 参数发给源站；
  *    源站认这些参数时直接用源站结果（快、准，分页沿用原生分页）。
- * 2. 源站忽略参数时，由 SourceViewModel 翻页扫描，再用本类的本地匹配过滤。
+ * 2. 源站忽略参数时，由 SourceViewModel 按窗口全量取数，再用本类的本地匹配过滤。
  *
- * 本地匹配是“有证据才排除”：某个维度上条目完全没有可判断的元数据时（例如网盘源根本不带年份），
- * 该维度判为未知并放行，避免整页清空。
+ * 本地匹配语义：年份、地区“有证据才保留”（无字段视为不匹配，保证筛出的都是真命中的）；
+ * 类型在只有分类名（国产剧/大陆综艺这类）时判为未知放行，避免整页清空。
  */
 public final class ClientFilter {
     public static final String KEY_AREA = "client_area";
@@ -267,12 +267,12 @@ public final class ClientFilter {
 
     private static Boolean matchYear(Movie.Video video, String want) {
         int year = releaseYear(video);
-        if (year <= 0) return null;
+        if (year <= 0) return false;
         if ("更早".equals(want)) return year < 2010;
         try {
             return year == Integer.parseInt(want.trim());
         } catch (NumberFormatException e) {
-            return null;
+            return false;
         }
     }
 
@@ -316,7 +316,7 @@ public final class ClientFilter {
 
     private static Boolean matchArea(Movie.Video video, String want) {
         List<String> candidates = areaCandidates(video);
-        if (candidates.isEmpty()) return null;
+        if (candidates.isEmpty()) return false;
         String[] aliases = aliasesFor(AREA_ALIASES, want);
         for (String candidate : candidates) {
             String lower = candidate.toLowerCase(java.util.Locale.ROOT);

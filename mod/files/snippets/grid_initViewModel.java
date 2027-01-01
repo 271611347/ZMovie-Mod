@@ -11,8 +11,17 @@
                 int count = (absXml == null || absXml.movie == null || absXml.movie.videoList == null)
                         ? -1 : absXml.movie.videoList.size();
                 L.w("gridFeed page=" + mPage + " count=" + count + " maxPage=" + maxPage);
-                List<Movie.Video> displayList = (absXml == null || absXml.movie == null || absXml.movie.videoList == null)
-                        ? new ArrayList<>() : applyClientFilter(absXml.movie.videoList);
+                boolean filtering = ClientFilter.hasSelection(mSortData.filterSelect);
+                // 选中筛选时 VM 已经按有效条件过滤过（服务端认的参数 + 分类映射 + 本地窗口），
+                // 网格不再用元数据二次过滤，避免把服务端/分类口径下应有的条目漏掉
+                List<Movie.Video> displayList;
+                if (absXml == null || absXml.movie == null || absXml.movie.videoList == null) {
+                    displayList = new ArrayList<>();
+                } else if (filtering) {
+                    displayList = absXml.movie.videoList;
+                } else {
+                    displayList = applyClientFilter(absXml.movie.videoList);
+                }
                 if (absXml == null || absXml.movie == null || absXml.movie.videoList == null) {
                     if (wasSilentRefresh) return;
                     if (mPage == 1) {

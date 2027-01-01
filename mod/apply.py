@@ -834,6 +834,8 @@ def verify_mod_semantics(root: Path) -> None:
          "fetchCmsWindow(" not in view_model),
         ("grid does not advance empty filter windows",
          "autoFilterPages < 20000" not in grid),
+        ("server-side honor detection missing",
+         "cmsDimHonored(" not in view_model),
         ("window fetch lacks synchronous retry",
          "同步补抓" not in view_model),
         ("update dialog does not show mod revision",

@@ -71,9 +71,19 @@ public class ClientFilterTest {
     }
 
     @Test
-    public void missingMetadataPasses() {
+    public void missingYearOrAreaIsExcluded() {
         Movie.Video pan = video("某某合集", 0, "", "", null);
-        assertTrue(ClientFilter.matches(pan, sel("2024", "大陆", "动作")));
+        assertFalse(ClientFilter.matches(pan, sel("2024", "大陆", "动作")));
+        Movie.Video noArea = video("某片", 2024, "", "动作片", "动作");
+        assertFalse(ClientFilter.matches(noArea, sel(null, "大陆", null)));
+    }
+
+    @Test
+    public void englishMetadataAlsoMatches() {
+        Movie.Video usa = video("某片", 2024, "USA", "Action", "Action,Sci-Fi");
+        assertTrue(ClientFilter.matches(usa, sel("2024", "美国", "动作")));
+        Movie.Video jp = video("某片", 2023, "Japan", "Anime", "Action,Adventure");
+        assertTrue(ClientFilter.matches(jp, sel("2023", "日本", "动作")));
     }
 
     @Test

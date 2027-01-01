@@ -4,6 +4,10 @@
     private static final int FILTER_SPIDER_WINDOW = 3;
     private static final java.util.concurrent.ConcurrentHashMap<String, ArrayList<String[]>> CMS_CLASS_CACHE =
             new java.util.concurrent.ConcurrentHashMap<>();
+    private static final java.util.concurrent.ConcurrentHashMap<String, Integer> CMS_PLAIN_PAGECOUNT =
+            new java.util.concurrent.ConcurrentHashMap<>();
+    private static final java.util.concurrent.ConcurrentHashMap<String, Boolean> CMS_DIM_HONORED =
+            new java.util.concurrent.ConcurrentHashMap<>();
 
     private okhttp3.OkHttpClient newFilterHttpClient() {
         okhttp3.Dispatcher dispatcher = new okhttp3.Dispatcher();
@@ -121,9 +125,34 @@
     }
 
     /**
-     * 逐维度探测：首页任意一条命中就认为源站已经按该参数过滤过。
-     * 已由分类切换（genreRedirected）处理的维度视为服务端完成。
+     * 逐维度探测源站是否真的按参数过滤：对比「只带该参数」与「不带参数」的 pagecount，
+     * 严格变少才算认。结果按 源+分类+参数值 缓存。
      */
+    private boolean cmsDimHonored(okhttp3.OkHttpClient client, okhttp3.HttpUrl base, int type,
+                                  String categoryId, String sourceKey, String param, String value) {
+        String plainKey = sourceKey + "|" + type + "|" + categoryId;
+        Integer plainCount = CMS_PLAIN_PAGECOUNT.get(plainKey);
+        if (plainCount == null) {
+            AbsXml plain = fetchCmsPage(client,
+                    buildCmsListUrl(base, type, categoryId, 1, null), type, sourceKey);
+            plainCount = plain != null && plain.movie != null ? Math.max(1, plain.movie.pagecount) : -1;
+            CMS_PLAIN_PAGECOUNT.put(plainKey, plainCount);
+        }
+        if (plainCount <= 0) return false;
+        String dimKey = plainKey + "|" + param + "=" + value;
+        Boolean cached = CMS_DIM_HONORED.get(dimKey);
+        if (cached != null) return cached;
+        HashMap<String, String> one = new HashMap<>();
+        one.put(param, value);
+        AbsXml probed = fetchCmsPage(client,
+                buildCmsListUrl(base, type, categoryId, 1, one), type, sourceKey);
+        boolean honored = probed != null && probed.movie != null
+                && probed.movie.pagecount > 0 && probed.movie.pagecount < plainCount;
+        CMS_DIM_HONORED.put(dimKey, honored);
+        return honored;
+    }
+
+    /** spider 源没法用 pagecount 对比，沿用首页探测：任意一条命中即认为源已处理。 */
     private static HashMap<String, String> clientOnlyDims(HashMap<String, String> selection,
                                                           List<Movie.Video> probe, boolean probeHasData,
                                                           boolean genreRedirected) {
@@ -281,9 +310,25 @@
                 return;
             }
 
-            HashMap<String, String> clientOnly = clientOnlyDims(filters, first.movie.videoList,
-                    !first.movie.videoList.isEmpty(), genreRedirected);
-            if (clientOnly.isEmpty() && (!cmsParams.isEmpty() || genreRedirected)) {
+            // 逐维度用 pagecount 对比确认源站是否真的按参数过滤；不认的维度全部转本地过滤
+            HashMap<String, String> honoredParams = new HashMap<>();
+            for (java.util.Map.Entry<String, String> entry : cmsParams.entrySet()) {
+                if (cmsDimHonored(client, base, type, effectiveCategoryId, sourceKey, entry.getKey(), entry.getValue())) {
+                    honoredParams.put(entry.getKey(), entry.getValue());
+                }
+            }
+            cmsParams = honoredParams;
+            HashMap<String, String> clientOnly = new HashMap<>();
+            for (String key : new String[]{ClientFilter.KEY_YEAR, ClientFilter.KEY_AREA, ClientFilter.KEY_TYPE}) {
+                String want = filters.get(key);
+                if (!ClientFilter.notEmpty(want)) continue;
+                if (ClientFilter.KEY_TYPE.equals(key) && genreRedirected) continue;
+                String param = ClientFilter.cmsParam(key);
+                if (param != null && honoredParams.containsKey(param)) continue;
+                clientOnly.put(key, want);
+            }
+            if (clientOnly.isEmpty()) {
+                // 源站已经按条件过滤（或没有需要本地补的维度）：直接用源站结果，分页沿用原生 pagecount
                 postCategoryResult(first, requestId);
                 return;
             }
