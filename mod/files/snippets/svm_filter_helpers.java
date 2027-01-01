@@ -1,8 +1,7 @@
-    // ===== 客户端筛选：用源站自带分类定位题材 + 服务端 year/area + 必要时本地扫 =====
-    private static final int FILTER_SCAN_MAX_PAGES = 150;
-    private static final int FILTER_SCAN_BATCH = 10;
+    // ===== 客户端筛选：题材映射成源站分类 id + 服务端 year/area + 全量窗口本地过滤 =====
     private static final int FILTER_CMS_PAGE_SIZE = 100;
-    private static final int FILTER_SCAN_TARGET = 160;
+    private static final int FILTER_CMS_WINDOW = 8;
+    private static final int FILTER_SPIDER_WINDOW = 3;
     private static final java.util.concurrent.ConcurrentHashMap<String, ArrayList<String[]>> CMS_CLASS_CACHE =
             new java.util.concurrent.ConcurrentHashMap<>();
 
@@ -151,12 +150,13 @@
         return out;
     }
 
-    private static AbsXml buildFilteredResult(ArrayList<Movie.Video> matches) {
+    /** totalPages 是折算后的 UI 页数：本地过滤一页 UI 会取源站 FILTER_CMS_WINDOW 页。 */
+    private static AbsXml buildFilteredResult(ArrayList<Movie.Video> matches, int totalPages) {
         AbsXml out = new AbsXml();
         Movie movie = new Movie();
         movie.videoList = new ArrayList<>(matches);
         movie.page = 1;
-        movie.pagecount = 1;
+        movie.pagecount = Math.max(1, totalPages);
         out.movie = movie;
         return out;
     }
@@ -169,6 +169,64 @@
             if (video == null) continue;
             String key = (video.id == null ? "" : video.id) + "|" + (video.name == null ? "" : video.name);
             if (seen.add(key)) out.add(video);
+        }
+    }
+
+    /**
+     * 并发取源站 [from, to] 页并按 clientOnly 过滤。
+     * 一页 UI 对应 8 个源站页，保证源站全部分页都能被覆盖，不设页数/命中数上限。
+     */
+    private void fetchCmsWindow(okhttp3.OkHttpClient client, okhttp3.HttpUrl base, int type,
+                                String categoryId, String sourceKey, HashMap<String, String> cmsParams,
+                                HashMap<String, String> clientOnly, int from, int to,
+                                HashSet<String> seen, ArrayList<Movie.Video> matches) {
+        int count = Math.max(0, to - from + 1);
+        if (count == 0) return;
+        final AbsXml[] pages = new AbsXml[count];
+        for (int p = from; p <= to; p++) {
+            final int index = p - from;
+            final okhttp3.HttpUrl url = buildCmsListUrl(base, type, categoryId, p, cmsParams);
+            final int pageType = type;
+            client.newCall(new okhttp3.Request.Builder().url(url).build()).enqueue(new okhttp3.Callback() {
+                @Override
+                public void onFailure(okhttp3.Call call, java.io.IOException e) {
+                }
+
+                @Override
+                public void onResponse(okhttp3.Call call, okhttp3.Response response) {
+                    try {
+                        okhttp3.ResponseBody body = response.body();
+                        if (body != null) {
+                            String text = body.string();
+                            if (text != null && !text.isEmpty()) {
+                                pages[index] = pageType == 0
+                                        ? parseXml(null, text, sourceKey, 0)
+                                        : parseJson(null, text, sourceKey, 0);
+                            }
+                        }
+                    } catch (Throwable ignored) {
+                    } finally {
+                        response.close();
+                    }
+                }
+            });
+        }
+        long deadline = System.currentTimeMillis() + 25_000L;
+        while (System.currentTimeMillis() < deadline) {
+            boolean done = true;
+            for (AbsXml p : pages) if (p == null) { done = false; break; }
+            if (done) break;
+            try {
+                Thread.sleep(120L);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                break;
+            }
+        }
+        for (AbsXml pageData : pages) {
+            if (pageData != null && pageData.movie != null) {
+                collectFiltered(pageData.movie.videoList, clientOnly, seen, matches);
+            }
         }
     }
 
@@ -220,74 +278,20 @@
                 return;
             }
 
+            int realMaxPage = Math.max(1, first.movie.pagecount);
+            int uiMaxPage = (realMaxPage + FILTER_CMS_WINDOW - 1) / FILTER_CMS_WINDOW;
+            int from = (startPage - 1) * FILTER_CMS_WINDOW + 1;
+            int to = Math.min(realMaxPage, from + FILTER_CMS_WINDOW - 1);
             ArrayList<Movie.Video> matches = new ArrayList<>();
             HashSet<String> seen = new HashSet<>();
-            collectFiltered(first.movie.videoList, clientOnly, seen, matches);
-            boolean posted = false;
-            int maxPage = Math.min(Math.max(1, first.movie.pagecount), FILTER_SCAN_MAX_PAGES);
-            if (!matches.isEmpty() && requestId == categoryRequestId) {
-                postCategoryResult(buildFilteredResult(matches), requestId);
-                posted = true;
+            if (from <= to) {
+                fetchCmsWindow(client, base, type, effectiveCategoryId, sourceKey, cmsParams,
+                        clientOnly, from, to, seen, matches);
             }
-
-            int next = startPage + 1;
-            while (next <= maxPage && requestId == categoryRequestId && matches.size() < FILTER_SCAN_TARGET) {
-                int end = Math.min(maxPage, next + FILTER_SCAN_BATCH - 1);
-                final AbsXml[] pages = new AbsXml[end - next + 1];
-                for (int p = next; p <= end; p++) {
-                    final int index = p - next;
-                    final okhttp3.HttpUrl url = buildCmsListUrl(base, type, effectiveCategoryId, p, cmsParams);
-                    final int pageType = type;
-                    client.newCall(new okhttp3.Request.Builder().url(url).build()).enqueue(new okhttp3.Callback() {
-                        @Override
-                        public void onFailure(okhttp3.Call call, java.io.IOException e) {
-                        }
-
-                        @Override
-                        public void onResponse(okhttp3.Call call, okhttp3.Response response) {
-                            try {
-                                okhttp3.ResponseBody body = response.body();
-                                if (body != null) {
-                                    String text = body.string();
-                                    if (text != null && !text.isEmpty()) {
-                                        pages[index] = pageType == 0
-                                                ? parseXml(null, text, sourceKey, 0)
-                                                : parseJson(null, text, sourceKey, 0);
-                                    }
-                                }
-                            } catch (Throwable ignored) {
-                            } finally {
-                                response.close();
-                            }
-                        }
-                    });
-                }
-                long deadline = System.currentTimeMillis() + 25_000L;
-                while (System.currentTimeMillis() < deadline) {
-                    boolean done = true;
-                    for (AbsXml p : pages) if (p == null) { done = false; break; }
-                    if (done) break;
-                    try {
-                        Thread.sleep(120L);
-                    } catch (InterruptedException e) {
-                        Thread.currentThread().interrupt();
-                        break;
-                    }
-                }
-                int before = matches.size();
-                for (AbsXml pageData : pages) {
-                    if (pageData != null && pageData.movie != null) {
-                        collectFiltered(pageData.movie.videoList, clientOnly, seen, matches);
-                    }
-                }
-                if (matches.size() > before && requestId == categoryRequestId) {
-                    postCategoryResult(buildFilteredResult(matches), requestId);
-                    posted = true;
-                }
-                next = end + 1;
-            }
-            if (requestId == categoryRequestId && !posted) {
-                postCategoryResult(buildFilteredResult(matches), requestId);
+            if (requestId == categoryRequestId) {
+                L.w("filterWindow " + sourceKey + " pages=" + from + "-" + to + "/" + realMaxPage
+                        + " hits=" + matches.size() + " clientOnly=" + clientOnly.keySet());
+                postCategoryResult(buildFilteredResult(matches, uiMaxPage), requestId);
             }
         } finally {
             client.dispatcher().executorService().shutdown();
@@ -302,8 +306,6 @@
         }
         HashMap<String, String> spiderFilters = ClientFilter.stripClientKeys(filters);
         int startPage = Math.max(1, page);
-        ArrayList<Movie.Video> matches = new ArrayList<>();
-        HashSet<String> seen = new HashSet<>();
         AbsXml first = parseJson(null, sp.categoryContent(categoryId, String.valueOf(startPage), true, spiderFilters), sourceKey, 0);
         if (first == null || first.movie == null || first.movie.videoList == null) {
             postCategoryResult(null, requestId);
@@ -314,28 +316,22 @@
             postCategoryResult(first, requestId);
             return;
         }
-        int maxPage = Math.min(Math.max(1, first.movie.pagecount), FILTER_SCAN_MAX_PAGES);
-        collectFiltered(first.movie.videoList, clientOnly, seen, matches);
-        boolean posted = false;
-        if (!matches.isEmpty() && requestId == categoryRequestId) {
-            postCategoryResult(buildFilteredResult(matches), requestId);
-            posted = true;
-        }
-        for (int p = startPage + 1; p <= maxPage && matches.size() < FILTER_SCAN_TARGET; p++) {
+        int realMaxPage = Math.max(1, first.movie.pagecount);
+        int uiMaxPage = (realMaxPage + FILTER_SPIDER_WINDOW - 1) / FILTER_SPIDER_WINDOW;
+        int from = (startPage - 1) * FILTER_SPIDER_WINDOW + 1;
+        int to = Math.min(realMaxPage, from + FILTER_SPIDER_WINDOW - 1);
+        ArrayList<Movie.Video> matches = new ArrayList<>();
+        HashSet<String> seen = new HashSet<>();
+        for (int p = from; p <= to; p++) {
             if (requestId != categoryRequestId) return;
-            AbsXml next = parseJson(null, sp.categoryContent(categoryId, String.valueOf(p), true, spiderFilters), sourceKey, 0);
-            if (next == null || next.movie == null || next.movie.videoList == null || next.movie.videoList.isEmpty()) {
-                break;
-            }
-            int before = matches.size();
-            collectFiltered(next.movie.videoList, clientOnly, seen, matches);
-            if (matches.size() > before && requestId == categoryRequestId) {
-                postCategoryResult(buildFilteredResult(matches), requestId);
-                posted = true;
+            AbsXml item = p == startPage ? first
+                    : parseJson(null, sp.categoryContent(categoryId, String.valueOf(p), true, spiderFilters), sourceKey, 0);
+            if (item != null && item.movie != null) {
+                collectFiltered(item.movie.videoList, clientOnly, seen, matches);
             }
         }
-        if (requestId == categoryRequestId && !posted) {
-            postCategoryResult(buildFilteredResult(matches), requestId);
+        if (requestId == categoryRequestId) {
+            postCategoryResult(buildFilteredResult(matches, uiMaxPage), requestId);
         }
     }
 
