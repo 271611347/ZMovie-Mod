@@ -56,7 +56,7 @@
                     mExecutorService.execute(() -> {
                         if (requestId != categoryRequestId) return;
                         try {
-                            loadCmsFilteredAll(batchApi, type, categoryId, homeSourceBean.getKey(), selectedFilters, requestId, startPage);
+                            loadCmsFilteredAll(batchApi, type, categoryId, homeSourceBean.getKey(), selectedFilters, requestId, startPage, sortData.name);
                         } catch (Throwable th) {
                             L.e(th);
                             postCategoryResult(null, requestId);

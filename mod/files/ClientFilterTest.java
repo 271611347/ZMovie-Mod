@@ -81,7 +81,7 @@ public class ClientFilterTest {
         HashMap<String, String> params = ClientFilter.cmsParams(sel("2024", "大陆", "动作"));
         assertEquals("2024", params.get("year"));
         assertEquals("大陆", params.get("area"));
-        assertEquals("动作", params.get("class"));
+        assertFalse(params.containsKey("class"));
     }
 
     @Test

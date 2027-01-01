@@ -166,11 +166,11 @@ public final class ClientFilter {
         return KEY_YEAR.equals(key) || KEY_AREA.equals(key) || KEY_TYPE.equals(key);
     }
 
-    /** 客户端条件 → CMS 查询参数名（maccms10 的 year / area / class）。 */
+    /** 客户端条件 → CMS 查询参数名（maccms10 的 year / area）。
+     *  类型不走 class 参数：实测 t + class 组合会让源站返回 0 条，题材改由 SourceViewModel 映射成分类 id（t）。 */
     public static String cmsParam(String key) {
         if (KEY_YEAR.equals(key)) return "year";
         if (KEY_AREA.equals(key)) return "area";
-        if (KEY_TYPE.equals(key)) return "class";
         return null;
     }
 

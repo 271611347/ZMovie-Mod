@@ -1,7 +1,10 @@
-    // ===== 客户端筛选：先把条件按 CMS 参数发给源站，源站不认再翻页本地过滤 =====
-    private static final int FILTER_SCAN_MAX_PAGES = 80;
+    // ===== 客户端筛选：用源站自带分类定位题材 + 服务端 year/area + 必要时本地扫 =====
+    private static final int FILTER_SCAN_MAX_PAGES = 150;
     private static final int FILTER_SCAN_BATCH = 10;
     private static final int FILTER_CMS_PAGE_SIZE = 100;
+    private static final int FILTER_SCAN_TARGET = 160;
+    private static final java.util.concurrent.ConcurrentHashMap<String, ArrayList<String[]>> CMS_CLASS_CACHE =
+            new java.util.concurrent.ConcurrentHashMap<>();
 
     private okhttp3.OkHttpClient newFilterHttpClient() {
         okhttp3.Dispatcher dispatcher = new okhttp3.Dispatcher();
@@ -12,6 +15,76 @@
                 .connectTimeout(12, TimeUnit.SECONDS)
                 .readTimeout(20, TimeUnit.SECONDS)
                 .build();
+    }
+
+    /** 缓存源站 ac=list 的 class 目录：{type_id, type_name}。 */
+    private ArrayList<String[]> cmsClasses(okhttp3.OkHttpClient client, okhttp3.HttpUrl base, int type, String sourceKey) {
+        String cacheKey = sourceKey + "|" + base.host() + base.encodedPath();
+        ArrayList<String[]> cached = CMS_CLASS_CACHE.get(cacheKey);
+        if (cached != null) return cached;
+        try {
+            okhttp3.HttpUrl url = base.newBuilder().setQueryParameter("ac", "list").build();
+            okhttp3.Request request = new okhttp3.Request.Builder().url(url).build();
+            try (okhttp3.Response response = client.newCall(request).execute()) {
+                if (!response.isSuccessful()) return new ArrayList<>();
+                okhttp3.ResponseBody body = response.body();
+                if (body == null) return new ArrayList<>();
+                String text = body.string();
+                if (text == null || text.isEmpty()) return new ArrayList<>();
+                ArrayList<String[]> out = new ArrayList<>();
+                if (type == 0) {
+                    java.util.regex.Matcher m = java.util.regex.Pattern
+                            .compile("<ty\\s+id=\"([^\"]+)\"[^>]*>([^<]+)</ty>")
+                            .matcher(text);
+                    while (m.find()) out.add(new String[]{m.group(1).trim(), m.group(2).trim()});
+                } else {
+                    JsonObject obj = JsonParser.parseString(text).getAsJsonObject();
+                    JsonElement cls = obj.has("class") ? obj.get("class") : obj.get("classes");
+                    if (cls != null && cls.isJsonArray()) {
+                        for (JsonElement ele : cls.getAsJsonArray()) {
+                            JsonObject c = ele.getAsJsonObject();
+                            JsonElement idEl = c.has("type_id") ? c.get("type_id") : c.get("id");
+                            JsonElement nameEl = c.has("type_name") ? c.get("type_name") : c.get("name");
+                            if (idEl != null && nameEl != null) {
+                                out.add(new String[]{idEl.getAsString().trim(), nameEl.getAsString().trim()});
+                            }
+                        }
+                    }
+                }
+                if (!out.isEmpty()) CMS_CLASS_CACHE.put(cacheKey, out);
+                return out;
+            }
+        } catch (Throwable th) {
+            L.w("cmsClasses " + sourceKey + " err=" + th.getMessage());
+            return new ArrayList<>();
+        }
+    }
+
+    /**
+     * 把「类型：动作」映射到源站自己的题材分类 id（动作片 → type_id）。
+     * 实测 maccms 上 t=电影 + class=动作 会返回 0 条，而直接 t=动作片 + year=2026 才命中完整片库。
+     */
+    private static String resolveGenreId(ArrayList<String[]> classes, String want) {
+        if (classes == null || classes.isEmpty() || want == null || want.length() == 0) return null;
+        String[] suffixes = {"片", "剧", ""};
+        for (String suffix : suffixes) {
+            String candidate = want + suffix;
+            for (String[] item : classes) {
+                if (candidate.equals(item[1])) return item[0];
+            }
+        }
+        for (String[] item : classes) {
+            if (item[1].contains(want)) return item[0];
+        }
+        if ("动画".equals(want) || "动漫".equals(want)) {
+            for (String[] item : classes) if (item[1].contains("动漫")) return item[0];
+        }
+        return null;
+    }
+
+    private static boolean isMovieSortName(String sortName) {
+        if (sortName == null) return false;
+        return sortName.contains("电影") || sortName.contains("影片");
     }
 
     private okhttp3.HttpUrl buildCmsListUrl(okhttp3.HttpUrl base, int type, String categoryId,
@@ -49,17 +122,18 @@
     }
 
     /**
-     * 判断每个选中的客户端维度是不是已经由源站处理过：
-     * 拿首页数据探测，任意一条在该维度上命中（matchDim == TRUE）就认为源站认这个参数。
-     * 源站没处理的维度才需要本地再过滤。
+     * 逐维度探测：首页任意一条命中就认为源站已经按该参数过滤过。
+     * 已由分类切换（genreRedirected）处理的维度视为服务端完成。
      */
     private static HashMap<String, String> clientOnlyDims(HashMap<String, String> selection,
-                                                          List<Movie.Video> probe, boolean probeHasData) {
+                                                          List<Movie.Video> probe, boolean probeHasData,
+                                                          boolean genreRedirected) {
         HashMap<String, String> out = new HashMap<>();
         if (selection == null) return out;
         for (String key : new String[]{ClientFilter.KEY_YEAR, ClientFilter.KEY_AREA, ClientFilter.KEY_TYPE}) {
             String want = selection.get(key);
             if (!ClientFilter.notEmpty(want)) continue;
+            if (ClientFilter.KEY_TYPE.equals(key) && genreRedirected) continue;
             if (!probeHasData || probe == null) {
                 out.put(key, want);
                 continue;
@@ -99,21 +173,35 @@
     }
 
     private void loadCmsFilteredAll(String api, int type, String categoryId, String sourceKey,
-                                    HashMap<String, String> filters, int requestId, int page) {
+                                    HashMap<String, String> filters, int requestId, int page,
+                                    String sortName) {
         okhttp3.HttpUrl base = okhttp3.HttpUrl.parse(api);
         if (base == null) {
             postCategoryResult(null, requestId);
             return;
         }
         okhttp3.OkHttpClient client = newFilterHttpClient();
-        HashMap<String, String> cmsParams = ClientFilter.cmsParams(filters);
         int startPage = Math.max(1, page);
         try {
-            AbsXml first = fetchCmsPage(client, buildCmsListUrl(base, type, categoryId, startPage, cmsParams), type, sourceKey);
+            String effectiveCategoryId = categoryId;
+            boolean genreRedirected = false;
+            if (ClientFilter.notEmpty(filters.get(ClientFilter.KEY_TYPE)) && isMovieSortName(sortName)) {
+                ArrayList<String[]> classes = cmsClasses(client, base, type, sourceKey);
+                String genreId = resolveGenreId(classes, filters.get(ClientFilter.KEY_TYPE));
+                if (genreId != null && !genreId.equals(categoryId)) {
+                    effectiveCategoryId = genreId;
+                    genreRedirected = true;
+                    L.w("filterGenreRedirect " + sourceKey + " " + categoryId + " -> " + genreId
+                            + " (" + filters.get(ClientFilter.KEY_TYPE) + ")");
+                }
+            }
+            HashMap<String, String> cmsParams = ClientFilter.cmsParams(filters);
+            AbsXml first = fetchCmsPage(client,
+                    buildCmsListUrl(base, type, effectiveCategoryId, startPage, cmsParams), type, sourceKey);
             if (first == null || first.movie == null || first.movie.videoList == null || first.movie.videoList.isEmpty()) {
-                // 参数可能被源站当成非法请求直接回空：退回不带筛选参数再取一次，避免误判成“没有内容”
                 if (!cmsParams.isEmpty()) {
-                    AbsXml plain = fetchCmsPage(client, buildCmsListUrl(base, type, categoryId, startPage, null), type, sourceKey);
+                    AbsXml plain = fetchCmsPage(client,
+                            buildCmsListUrl(base, type, effectiveCategoryId, startPage, null), type, sourceKey);
                     if (plain != null && plain.movie != null && plain.movie.videoList != null && !plain.movie.videoList.isEmpty()) {
                         first = plain;
                         cmsParams = new HashMap<>();
@@ -125,9 +213,9 @@
                 return;
             }
 
-            HashMap<String, String> clientOnly = clientOnlyDims(filters, first.movie.videoList, !first.movie.videoList.isEmpty());
-            if (clientOnly.isEmpty() && !cmsParams.isEmpty()) {
-                // 源站已经按参数过滤：直接用源站结果，分页沿用原生 pagecount
+            HashMap<String, String> clientOnly = clientOnlyDims(filters, first.movie.videoList,
+                    !first.movie.videoList.isEmpty(), genreRedirected);
+            if (clientOnly.isEmpty() && (!cmsParams.isEmpty() || genreRedirected)) {
                 postCategoryResult(first, requestId);
                 return;
             }
@@ -143,20 +231,16 @@
             }
 
             int next = startPage + 1;
-            while (next <= maxPage && requestId == categoryRequestId) {
+            while (next <= maxPage && requestId == categoryRequestId && matches.size() < FILTER_SCAN_TARGET) {
                 int end = Math.min(maxPage, next + FILTER_SCAN_BATCH - 1);
                 final AbsXml[] pages = new AbsXml[end - next + 1];
-                final okhttp3.HttpUrl[] urls = new okhttp3.HttpUrl[pages.length];
-                for (int p = next; p <= end; p++) urls[p - next] = buildCmsListUrl(base, type, categoryId, p, cmsParams);
-                final int pageType = type;
-                final java.util.concurrent.CountDownLatch latch = new java.util.concurrent.CountDownLatch(pages.length);
-                for (int i = 0; i < pages.length; i++) {
-                    final int index = i;
-                    final okhttp3.HttpUrl url = urls[i];
+                for (int p = next; p <= end; p++) {
+                    final int index = p - next;
+                    final okhttp3.HttpUrl url = buildCmsListUrl(base, type, effectiveCategoryId, p, cmsParams);
+                    final int pageType = type;
                     client.newCall(new okhttp3.Request.Builder().url(url).build()).enqueue(new okhttp3.Callback() {
                         @Override
                         public void onFailure(okhttp3.Call call, java.io.IOException e) {
-                            latch.countDown();
                         }
 
                         @Override
@@ -174,16 +258,21 @@
                             } catch (Throwable ignored) {
                             } finally {
                                 response.close();
-                                latch.countDown();
                             }
                         }
                     });
                 }
-                try {
-                    latch.await(25, TimeUnit.SECONDS);
-                } catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
-                    break;
+                long deadline = System.currentTimeMillis() + 25_000L;
+                while (System.currentTimeMillis() < deadline) {
+                    boolean done = true;
+                    for (AbsXml p : pages) if (p == null) { done = false; break; }
+                    if (done) break;
+                    try {
+                        Thread.sleep(120L);
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                        break;
+                    }
                 }
                 int before = matches.size();
                 for (AbsXml pageData : pages) {
@@ -220,9 +309,8 @@
             postCategoryResult(null, requestId);
             return;
         }
-        HashMap<String, String> clientOnly = clientOnlyDims(filters, first.movie.videoList, !first.movie.videoList.isEmpty());
+        HashMap<String, String> clientOnly = clientOnlyDims(filters, first.movie.videoList, !first.movie.videoList.isEmpty(), false);
         if (clientOnly.isEmpty()) {
-            // spider 已经按条件给出结果，直接按原生分页返回
             postCategoryResult(first, requestId);
             return;
         }
@@ -233,7 +321,7 @@
             postCategoryResult(buildFilteredResult(matches), requestId);
             posted = true;
         }
-        for (int p = startPage + 1; p <= maxPage; p++) {
+        for (int p = startPage + 1; p <= maxPage && matches.size() < FILTER_SCAN_TARGET; p++) {
             if (requestId != categoryRequestId) return;
             AbsXml next = parseJson(null, sp.categoryContent(categoryId, String.valueOf(p), true, spiderFilters), sourceKey, 0);
             if (next == null || next.movie == null || next.movie.videoList == null || next.movie.videoList.isEmpty()) {
