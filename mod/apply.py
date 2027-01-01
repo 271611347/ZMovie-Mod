@@ -18,10 +18,21 @@ import sys
 from pathlib import Path
 
 MOD_DIR = Path(__file__).resolve().parent
+REPO_ROOT = MOD_DIR.parent
 CONFIG = json.loads((MOD_DIR / "config.json").read_text(encoding="utf-8"))
 OWNER, REPO = CONFIG["repo"].split("/", 1)
 REPO_URL = f"https://github.com/{OWNER}/{REPO}"
 API_URL = f"https://api.github.com/repos/{OWNER}/{REPO}"
+
+# 内置采集源兜底：sources/live.json 不存在（探活任务还没跑过）时用这一份。
+DEFAULT_EXTRA_SITES = [
+    ("ffzy", "非凡┃影视", "https://cj.ffzyapi.com/api.php/provide/vod/"),
+    ("lzi", "量子┃影视", "https://cj.lziapi.com/api.php/provide/vod/"),
+    ("bfzy", "暴风┃影视", "https://bfzyapi.com/api.php/provide/vod/"),
+    ("jszy", "极速┃影视", "https://jszyapi.com/api.php/provide/vod/"),
+]
+SOURCES_LIVE = REPO_ROOT / "sources" / "live.json"
+MAX_EXTRA_SITES = 10
 
 
 def die(message: str) -> None:
@@ -59,6 +70,95 @@ def replace_method_between(text: str, start_marker: str, end_marker: str,
 
 def snippet(name: str) -> str:
     return (MOD_DIR / "files" / "snippets" / name).read_text(encoding="utf-8")
+
+
+def java_string(value: str) -> str:
+    return value.replace("\\", "\\\\").replace('"', '\\"')
+
+
+def load_extra_sites() -> list:
+    """读取 sources/live.json（探活脚本写入的可用采集源），缺失则回退到默认 4 个。"""
+    if not SOURCES_LIVE.is_file():
+        print("sources/live.json missing, using default EXTRA_SITES")
+        return list(DEFAULT_EXTRA_SITES)
+    try:
+        raw = json.loads(SOURCES_LIVE.read_text(encoding="utf-8"))
+    except Exception as exc:  # noqa: BLE001
+        print(f"sources/live.json unreadable ({exc}), using default EXTRA_SITES")
+        return list(DEFAULT_EXTRA_SITES)
+    entries = []
+    seen_api = set()
+    for item in raw if isinstance(raw, list) else []:
+        if not isinstance(item, dict):
+            continue
+        key = str(item.get("key", "")).strip()
+        name = str(item.get("name", "")).strip()
+        api = str(item.get("api", "")).strip()
+        if not key or not name or not api.startswith("http"):
+            continue
+        norm = api.rstrip("/")
+        if norm in seen_api:
+            continue
+        seen_api.add(norm)
+        entries.append((key, name, api))
+        if len(entries) >= MAX_EXTRA_SITES:
+            break
+    if not entries:
+        print("sources/live.json empty, using default EXTRA_SITES")
+        return list(DEFAULT_EXTRA_SITES)
+    print(f"EXTRA_SITES from live.json: {len(entries)}")
+    return entries
+
+
+def patch_extra_sites(root: Path) -> None:
+    """把探活通过的采集源写进 DefaultConfig.EXTRA_SITES，随安装包一起带上。"""
+    rel = "app/src/main/java/com/github/tvbox/osc/util/DefaultConfig.java"
+    text = read(root, rel)
+    start = text.find("public static final String[][] EXTRA_SITES = {")
+    end = text.find("};", start) if start >= 0 else -1
+    if start < 0 or end < 0:
+        die("DefaultConfig: EXTRA_SITES block not found")
+    entries = load_extra_sites()
+    lines = ["public static final String[][] EXTRA_SITES = {"]
+    for key, name, api in entries:
+        lines.append(
+            f'            {{"{java_string(key)}", "{java_string(name)}", "{java_string(api)}"}},'
+        )
+    lines.append("    }")
+    text = text[:start] + "\n".join(lines) + text[end + 2:]
+    write(root, rel, text)
+
+
+def patch_video_tags(root: Path) -> None:
+    """Movie.Video 增加 tags 字段并让 JSON 解析把 vod_class 一并存进去。
+
+    源站的 type_name 只是分类名（国产剧/大陆综艺/国产动漫……），题材信息在 vod_class 里。
+    本地筛选要按“动作/科幻/悬疑”这类题材过滤，就必须保留 vod_class。
+    """
+    movie_rel = "app/src/main/java/com/github/tvbox/osc/bean/Movie.java"
+    movie = read(root, movie_rel)
+    if "public String tags;" not in movie:
+        movie = replace_once(
+            movie,
+            "        @XStreamAlias(\"type\")//类型名称\n        public String type;\n",
+            "        @XStreamAlias(\"type\")//类型名称\n        public String type;\n"
+            "        /** 源站 vod_class（题材串，如 \"剧情,爱情,古装\"），供本地筛选使用 */\n"
+            "        public String tags;\n",
+            "Movie.Video tags field",
+        )
+        write(root, movie_rel, movie)
+
+    json_rel = "app/src/main/java/com/github/tvbox/osc/bean/AbsJson.java"
+    aj = read(root, json_rel)
+    if "video.tags = vod_class;" not in aj:
+        aj = replace_once(
+            aj,
+            "            video.type = NullUtil.isNull(type_name) ? vod_class : type_name;\n",
+            "            video.type = NullUtil.isNull(type_name) ? vod_class : type_name;\n"
+            "            video.tags = vod_class;\n",
+            "AbsJsonVod tags",
+        )
+        write(root, json_rel, aj)
 
 
 def patch_update_client(root: Path) -> None:
@@ -465,6 +565,7 @@ def patch_client_side_filter(root: Path) -> None:
     """
     util = MOD_DIR / "files" / "ClientFilter.java"
     target = root / "app/src/main/java/com/github/tvbox/osc/util/ClientFilter.java"
+    patch_video_tags(root)
     shutil.copyfile(util, target)
     print("added ClientFilter.java")
 
@@ -602,7 +703,10 @@ def add_mod_files(root: Path) -> None:
     raw = root / "app/src/main/res/raw/live_push.html"
     shutil.copyfile(MOD_DIR / "files/dialog_live_push.xml", layout)
     shutil.copyfile(MOD_DIR / "files/live_push.html", raw)
-    print("added dialog_live_push.xml and live_push.html")
+    test_target = root / "app/src/test/java/com/github/tvbox/osc/util/ClientFilterTest.java"
+    test_target.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(MOD_DIR / "files/ClientFilterTest.java", test_target)
+    print("added dialog_live_push.xml, live_push.html and ClientFilterTest.java")
 
 
 def verify_mod_semantics(root: Path) -> None:
@@ -612,6 +716,9 @@ def verify_mod_semantics(root: Path) -> None:
     default_config = read(root, "app/src/main/java/com/github/tvbox/osc/util/DefaultConfig.java")
     view_model = read(root, "app/src/main/java/com/github/tvbox/osc/viewmodel/SourceViewModel.java")
     hawk = read(root, "app/src/main/java/com/github/tvbox/osc/util/HawkConfig.java")
+    movie_bean = read(root, "app/src/main/java/com/github/tvbox/osc/bean/Movie.java")
+    abs_json = read(root, "app/src/main/java/com/github/tvbox/osc/bean/AbsJson.java")
+    client_filter = read(root, "app/src/main/java/com/github/tvbox/osc/util/ClientFilter.java")
 
     checks = [
         ("fixed official categories still replace source categories",
@@ -639,6 +746,22 @@ def verify_mod_semantics(root: Path) -> None:
          "HOME_LAYOUT_DEFAULT = HOME_LAYOUT_APPLE_TV" not in hawk),
         ("immersive layout is not folded to permanent navigation",
          "mode = HawkConfig.HOME_LAYOUT_APPLE_TV;" not in home),
+        ("video bean lost vod_class tags field",
+         "public String tags;" not in movie_bean),
+        ("json parser does not copy vod_class into tags",
+         "video.tags = vod_class;" not in abs_json),
+        ("client filter does not map cms query params",
+         "cmsParam(" not in client_filter),
+        ("visibility/probe helper missing in client filter",
+         "matchDim(" not in client_filter),
+        ("source view model lost server-side-first filter detection",
+         "clientOnlyDims(" not in view_model),
+        ("cms scan does not receive the current page",
+         "loadCmsFilteredAll(batchApi, type, categoryId, homeSourceBean.getKey(), selectedFilters, requestId, startPage)" not in view_model),
+        ("spider scan does not receive the current page",
+         "loadSpiderFilteredAll(sp, categoryId, homeSourceBean.getKey(), selectedFilters, requestId, startPage)" not in view_model),
+        ("built-in collection sites vanished",
+         "EXTRA_SITES = {" not in default_config),
     ]
     failed = [message for message, bad in checks if bad]
     if failed:
@@ -662,6 +785,7 @@ def main() -> None:
     patch_activity_layout(root)
     patch_source_categories_and_nav(root)
     patch_client_side_filter(root)
+    patch_extra_sites(root)
     patch_build_gradle(root)
     bump_mod_version_code(root)
     add_mod_files(root)

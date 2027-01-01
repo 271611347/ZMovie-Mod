@@ -1,0 +1,36 @@
+name: Refresh verified CMS sources
+
+on:
+  schedule:
+    - cron: '23 */6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: zmovie-source-health
+  cancel-in-progress: true
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out mod repository
+        uses: actions/checkout@v4
+
+      - name: Probe candidate collection APIs
+        run: python3 scripts/check_sources.py
+
+      - name: Commit refreshed source list
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add sources/live.json sources/status.md
+          if git diff --cached --quiet; then
+            echo "source list unchanged"
+            exit 0
+          fi
+          git commit -m "Refresh verified CMS sources"
+          git push

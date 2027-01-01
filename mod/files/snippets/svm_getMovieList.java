@@ -25,6 +25,7 @@
 
         final String categoryId = sortData.id;
         final HashMap<String, String> selectedFilters = new HashMap<>(sortData.filterSelect);
+        final int startPage = Math.max(1, page);
         int type = homeSourceBean.getType();
         if (type == 3) {
             mExecutorService.execute(() -> {
@@ -36,11 +37,11 @@
                         return;
                     }
                     if (ClientFilter.hasSelection(selectedFilters)) {
-                        loadSpiderFilteredAll(sp, categoryId, homeSourceBean.getKey(), selectedFilters, requestId);
+                        loadSpiderFilteredAll(sp, categoryId, homeSourceBean.getKey(), selectedFilters, requestId, startPage);
                         return;
                     }
                     AbsXml data = parseJson(null,
-                            sp.categoryContent(categoryId, page + "", true, selectedFilters),
+                            sp.categoryContent(categoryId, String.valueOf(startPage), true, selectedFilters),
                             homeSourceBean.getKey(), 0);
                     postCategoryResult(data, requestId);
                 } catch (Throwable th) {
@@ -55,7 +56,7 @@
                     mExecutorService.execute(() -> {
                         if (requestId != categoryRequestId) return;
                         try {
-                            loadCmsFilteredAll(batchApi, type, categoryId, homeSourceBean.getKey(), selectedFilters, requestId);
+                            loadCmsFilteredAll(batchApi, type, categoryId, homeSourceBean.getKey(), selectedFilters, requestId, startPage);
                         } catch (Throwable th) {
                             L.e(th);
                             postCategoryResult(null, requestId);

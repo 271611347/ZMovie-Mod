@@ -54,11 +54,12 @@ jobs:
           TAG="${{ steps.upstream.outputs.tag }}"
           FORCE="${{ inputs.force }}"
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            echo "exists=true" >> "$GITHUB_OUTPUT"
             if [ "$FORCE" = "true" ]; then
-              gh release delete "$TAG" --repo "$GITHUB_REPOSITORY" --yes
-              git push "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" ":refs/tags/${TAG}" || true
+              # 强制重建：先不删旧 release，等新包构建通过后再覆盖上传，避免构建失败时把可用版本删掉
+              echo "release exists, will be overwritten after a successful build"
               echo "exists=false" >> "$GITHUB_OUTPUT"
+            else
+              echo "exists=true" >> "$GITHUB_OUTPUT"
             fi
           else
             echo "exists=false" >> "$GITHUB_OUTPUT"
@@ -201,7 +202,9 @@ jobs:
           note = (
               '> 此安装包由 GitHub Actions 自动同步上游源码构建，并保留本修改版功能。\n'
               '> 手机扫码推送直播源、应用内更新都继续可用；后续更新由本仓库发布。\n'
-              '> 本版修复：移植旧版影视仓筛选（年份/地区/类型，支持全页扫描）；首页导航默认常驻、不自动隐藏。\n\n'
+              '> 本版修复：筛选项（年份/地区/类型）先按 year/area/class 发给源站，源站不认再翻页本地过滤；\n'
+              '> 本地过滤补上 vod_class 题材、片名年份、类型/语言推导地区，元数据缺失不再整页清空。\n'
+              '> 内置采集源改为探活通过的可用列表（sources/live.json）。\n\n'
           )
           changelog = note + body
           manifest = {
@@ -218,8 +221,11 @@ jobs:
               f'# Z影视 {version_name} 修改版\n\n'
               f'- 上游版本：{os.environ.get("UPSTREAM_TAG", tag)}\n'
               '- 保留修改：手机/平板扫码推送直播源到电视\n'
-              '- 修复：移植旧版影视仓筛选，所有点播源都可按年份/地区/类型筛选\n'
-              '- 修复：首页导航默认常驻顶部，不自动隐藏\n'
+              '- 修复：筛选栏（年份/地区/类型）先按 CMS 参数 year/area/class 由源站过滤；源站忽略参数时自动翻页做本地过滤\n'
+              '- 修复：本地过滤补上 vod_class 题材、片名年份、类型/语言推导地区，元数据缺失放行，不再整页清空\n'
+              '- 修复：源自带筛选项现在也会作为查询参数发给 CMS 源\n'
+              '- 内置采集源：sources/live.json 中探活通过的源，随构建注入 EXTRA_SITES\n'
+              '- 首页导航常驻顶部，不自动隐藏\n'
               '- 更新通道：本仓库 Releases（应用内检查更新、下载、校验、覆盖安装）\n\n'
               f'## 上游更新说明\n\n{body}\n'
           )
@@ -234,10 +240,16 @@ jobs:
           RELEASE_TAG: ${{ steps.meta.outputs.tag }}
           VERSION_NAME: ${{ steps.meta.outputs.version_name }}
         run: |
-          gh release create "$RELEASE_TAG" Z.apk update.json \
-            --repo "$GITHUB_REPOSITORY" \
-            --title "Z影视 ${VERSION_NAME} 修改版" \
-            --notes-file release-notes.md
+          if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" Z.apk update.json --repo "$GITHUB_REPOSITORY" --clobber
+            gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" \
+              --title "Z影视 ${VERSION_NAME} 修改版" --notes-file release-notes.md
+          else
+            gh release create "$RELEASE_TAG" Z.apk update.json \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "Z影视 ${VERSION_NAME} 修改版" \
+              --notes-file release-notes.md
+          fi
           gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY"
 
       - name: Upload workflow artifacts on failure
