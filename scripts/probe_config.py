@@ -11,6 +11,7 @@ CONFIGS = [
     "https://9280.kstore.vip/newwex.json",
     "http://肥猫.net/",
     "http://xhztv.top/xhz",
+    "https://9877.kstore.space/sun.json",
 ]
 UA = "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120.0 Mobile Safari/537.36"
 
