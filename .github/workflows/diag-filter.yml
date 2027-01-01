@@ -17,3 +17,6 @@ jobs:
 
       - name: Simulate current client filter
         run: python3 scripts/sim_filter.py
+
+      - name: Probe t + year/area combos
+        run: python3 scripts/diag_combo.py
