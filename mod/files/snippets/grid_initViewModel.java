@@ -31,7 +31,6 @@
                     } else mGridAdapter.loadMoreFail();
                     return;
                 }
-                boolean filtering = ClientFilter.hasSelection(mSortData.filterSelect);
                 if (absXml.movie.videoList.size() > 0) {
                     if (wasSilentRefresh) {
                         CATEGORY_PAGE_CACHE.put(buildPageCacheKey(),
