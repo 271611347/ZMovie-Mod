@@ -10,6 +10,7 @@ import json
 import re
 import subprocess
 import sys
+import time
 import urllib.parse
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
@@ -18,7 +19,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 UA = "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120.0 Mobile Safari/537.36"
 CACHE = {}
-WORKERS = 16
+WORKERS = 12
 TIMEOUT = 20
 MAX_FULL_SCAN_PAGES = 8000
 MAX_TV_SCAN_PAGES = 1500
@@ -94,7 +95,7 @@ def fetch(api, params):
     sep = "&" if "?" in api else "?"
     url = api + sep + urllib.parse.urlencode(params)
     last = None
-    for _ in range(3):
+    for attempt in range(5):
         try:
             req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "application/json,*/*"})
             with urllib.request.urlopen(req, timeout=TIMEOUT) as resp:
@@ -103,6 +104,7 @@ def fetch(api, params):
             return data
         except Exception as exc:  # noqa: BLE001
             last = exc
+            time.sleep(0.8 * (attempt + 1))
     raise last
 
 
@@ -259,9 +261,10 @@ def verify_combo(ctx, classes, label, sel, tier, category="movie"):
     if not redirected and plain_pc > limit:
         return ("skip", label, f"category too large ({plain_pc}p)", 0, 0, 0, 0)
 
+    # 与 v339 一致：年份不再发源站（全分类本地严格过滤），只有地区可能被源站处理
     honored = {}
     cms_params = {}
-    for dim, param in (("client_year", "year"), ("client_area", "area")):
+    for dim, param in (("client_area", "area"),):
         want = sel.get(dim)
         if not want:
             continue
