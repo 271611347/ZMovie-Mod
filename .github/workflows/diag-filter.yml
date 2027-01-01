@@ -1,0 +1,16 @@
+name: Diagnose CMS filter parameters
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Probe filter params
+        run: python3 scripts/diag_filter.py
