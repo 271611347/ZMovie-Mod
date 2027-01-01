@@ -223,6 +223,16 @@
                 break;
             }
         }
+        // 超时/失败的页同步补抓两轮，保证窗口内一页都不漏
+        for (int pass = 0; pass < 2; pass++) {
+            boolean missing = false;
+            for (int i = 0; i < pages.length; i++) {
+                if (pages[i] != null) continue;
+                missing = true;
+                pages[i] = fetchCmsPage(client, buildCmsListUrl(base, type, categoryId, from + i, cmsParams), type, sourceKey);
+            }
+            if (!missing) break;
+        }
         for (AbsXml pageData : pages) {
             if (pageData != null && pageData.movie != null) {
                 collectFiltered(pageData.movie.videoList, clientOnly, seen, matches);

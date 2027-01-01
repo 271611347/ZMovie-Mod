@@ -32,44 +32,44 @@ public final class ClientFilter {
     private static final Pattern YEAR_PATTERN = Pattern.compile("(19\\d{2}|20\\d{2})");
     private static final Pattern SPLIT_PATTERN = Pattern.compile("[\\s/|,，、;；·]+");
 
-    /** 地区别名组：第一项是界面上的取值，其余是源数据里可能出现的写法。 */
+    /** 地区别名组：第一项是界面上的取值，其余是源数据里可能出现的写法（含英文）。 */
     private static final String[][] AREA_ALIASES = {
-            {"大陆", "大陆", "中国大陆", "中国", "内地", "国产", "国语", "普通话", "汉语", "中文", "华语"},
-            {"香港", "香港", "港", "粤语", "广东话"},
-            {"台湾", "台湾", "台", "闽南语", "台语"},
-            {"美国", "美国", "美", "英语", "英文"},
-            {"韩国", "韩国", "韩", "韩语", "韩文"},
-            {"日本", "日本", "日", "日语", "日文"},
-            {"泰国", "泰国", "泰", "泰语"},
-            {"英国", "英国", "英", "英剧"},
-            {"法国", "法国", "法", "法语"},
-            {"德国", "德国", "德", "德语"},
-            {"印度", "印度", "印", "印地语"},
-            {"俄罗斯", "俄罗斯", "俄", "俄语"},
-            {"加拿大", "加拿大", "加"},
-            {"澳大利亚", "澳大利亚", "澳洲", "澳"},
+            {"大陆", "大陆", "中国大陆", "中国", "内地", "国产", "国语", "普通话", "汉语", "中文", "华语", "china", "mainland"},
+            {"香港", "香港", "港", "粤语", "广东话", "hongkong", "hk"},
+            {"台湾", "台湾", "台", "闽南语", "台语", "taiwan"},
+            {"美国", "美国", "美", "英语", "英文", "usa", "united states", "america"},
+            {"韩国", "韩国", "韩", "韩语", "韩文", "korea"},
+            {"日本", "日本", "日", "日语", "日文", "japan"},
+            {"泰国", "泰国", "泰", "泰语", "thailand"},
+            {"英国", "英国", "英", "英剧", "uk", "britain"},
+            {"法国", "法国", "法", "法语", "france"},
+            {"德国", "德国", "德", "德语", "germany"},
+            {"印度", "印度", "印", "印地语", "india"},
+            {"俄罗斯", "俄罗斯", "俄", "俄语", "russia"},
+            {"加拿大", "加拿大", "加", "canada"},
+            {"澳大利亚", "澳大利亚", "澳洲", "澳", "australia"},
     };
 
-    /** 类型别名组：第一项是界面上的取值。 */
+    /** 类型别名组：第一项是界面上的取值（含英文写法，匹配时统一转小写）。 */
     private static final String[][] TYPE_ALIASES = {
-            {"动作", "动作", "武打", "功夫", "武侠"},
-            {"喜剧", "喜剧", "搞笑", "幽默"},
-            {"爱情", "爱情", "言情", "恋爱"},
-            {"科幻", "科幻", "未来"},
-            {"恐怖", "恐怖", "惊悚", "鬼片", "灵异"},
-            {"剧情", "剧情", "文艺", "家庭"},
-            {"动画", "动画", "动漫", "番剧", "国漫", "日漫"},
-            {"悬疑", "悬疑", "推理", "悬念"},
-            {"犯罪", "犯罪", "罪案", "警匪"},
-            {"战争", "战争", "军事", "历史"},
-            {"奇幻", "奇幻", "魔幻", "玄幻"},
-            {"冒险", "冒险", "探险"},
-            {"武侠", "武侠", "功夫", "古装武侠"},
-            {"古装", "古装", "古代", "宫廷"},
-            {"纪录片", "纪录片", "纪录", "纪实"},
-            {"综艺", "综艺", "真人秀", "脱口秀", "晚会"},
-            {"短剧", "短剧", "微短剧", "爽剧"},
-            {"音乐", "音乐", "歌舞", "唱作"},
+            {"动作", "动作", "武打", "功夫", "武侠", "action"},
+            {"喜剧", "喜剧", "搞笑", "幽默", "comedy"},
+            {"爱情", "爱情", "言情", "恋爱", "romance", "love"},
+            {"科幻", "科幻", "未来", "sci-fi", "scifi", "science fiction"},
+            {"恐怖", "恐怖", "惊悚", "鬼片", "灵异", "horror", "thriller"},
+            {"剧情", "剧情", "文艺", "家庭", "drama"},
+            {"动画", "动画", "动漫", "番剧", "国漫", "日漫", "animation", "anime", "cartoon"},
+            {"悬疑", "悬疑", "推理", "悬念", "mystery", "suspense"},
+            {"犯罪", "犯罪", "罪案", "警匪", "crime"},
+            {"战争", "战争", "军事", "历史", "war"},
+            {"奇幻", "奇幻", "魔幻", "玄幻", "fantasy"},
+            {"冒险", "冒险", "探险", "adventure"},
+            {"武侠", "武侠", "功夫", "古装武侠", "wuxia", "kungfu"},
+            {"古装", "古装", "古代", "宫廷", "costume"},
+            {"纪录片", "纪录片", "纪录", "纪实", "documentary"},
+            {"综艺", "综艺", "真人秀", "脱口秀", "晚会", "variety", "talk show"},
+            {"短剧", "短剧", "微短剧", "爽剧", "short drama"},
+            {"音乐", "音乐", "歌舞", "唱作", "music"},
     };
 
     /**
@@ -303,9 +303,10 @@ public final class ClientFilter {
 
     private static void addMappedArea(ArrayList<String> out, String token) {
         if (token == null || token.isEmpty()) return;
+        String lower = token.toLowerCase(java.util.Locale.ROOT);
         for (String[] group : AREA_ALIASES) {
             for (int i = 1; i < group.length; i++) {
-                if (token.contains(group[i])) {
+                if (lower.contains(group[i].toLowerCase(java.util.Locale.ROOT))) {
                     if (!out.contains(group[0])) out.add(group[0]);
                     break;
                 }
@@ -318,8 +319,9 @@ public final class ClientFilter {
         if (candidates.isEmpty()) return null;
         String[] aliases = aliasesFor(AREA_ALIASES, want);
         for (String candidate : candidates) {
+            String lower = candidate.toLowerCase(java.util.Locale.ROOT);
             for (String alias : aliases) {
-                if (alias.length() > 0 && candidate.contains(alias)) return true;
+                if (alias.length() > 0 && lower.contains(alias.toLowerCase(java.util.Locale.ROOT))) return true;
             }
         }
         return false;
@@ -348,8 +350,9 @@ public final class ClientFilter {
         if (!hasGenreInfo) return null;
         String[] aliases = aliasesFor(TYPE_ALIASES, want);
         for (String token : tokens) {
+            String lower = token.toLowerCase(java.util.Locale.ROOT);
             for (String alias : aliases) {
-                if (alias.length() > 0 && token.contains(alias)) return true;
+                if (alias.length() > 0 && lower.contains(alias.toLowerCase(java.util.Locale.ROOT))) return true;
             }
         }
         return false;

@@ -692,6 +692,68 @@ def patch_client_side_filter(root: Path) -> None:
     print("ported old client-side filter and full-page scanning")
 
 
+def patch_update_dialog_and_skip(root: Path) -> None:
+    """更新弹窗显示 mod 修订号；自动检查被「稍后再说」跳过后不再每次启动都弹。"""
+    dialog_rel = "app/src/main/java/com/github/tvbox/osc/ui/dialog/UpdateDialog.java"
+    dialog = read(root, dialog_rel)
+    if "修订" not in dialog:
+        dialog = replace_once(
+            dialog,
+            '        targetVersion.setText("v" + info.versionName);',
+            '        targetVersion.setText("v" + info.versionName + " · 修订 " + info.versionCode);',
+            "UpdateDialog revision display",
+        )
+        write(root, dialog_rel, dialog)
+
+    manager_rel = "app/src/main/java/com/github/tvbox/osc/util/UpdateManager.java"
+    manager = read(root, manager_rel)
+    if "SKIP_UPDATE_CODE" not in manager:
+        manager = replace_once(
+            manager,
+            "import com.studio.osc.BuildConfig;",
+            "import com.orhanobut.hawk.Hawk;\nimport com.studio.osc.BuildConfig;",
+            "UpdateManager Hawk import",
+        )
+        old = (
+            "                    info = found;\n"
+            "                    ensureDialog();\n"
+            "                    dialog.available(info, this::startDownload, this::openBrowser);\n"
+        )
+        new = (
+            "                    info = found;\n"
+            "                    ensureDialog();\n"
+            "                    if (!manual) {\n"
+            "                        if (found.versionCode <= Hawk.get(HawkConfig.SKIP_UPDATE_CODE, 0)) {\n"
+            "                            finish(false);\n"
+            "                            return;\n"
+            "                        }\n"
+            "                        dialog.setOnDismissListener(d -> {\n"
+            "                            try {\n"
+            "                                Hawk.put(HawkConfig.SKIP_UPDATE_CODE,\n"
+            "                                        Math.max(Hawk.get(HawkConfig.SKIP_UPDATE_CODE, 0), info.versionCode));\n"
+            "                            } catch (Throwable ignored) {\n"
+            "                            }\n"
+            "                            finish(false);\n"
+            "                        });\n"
+            "                    }\n"
+            "                    dialog.available(info, this::startDownload, this::openBrowser);\n"
+        )
+        manager = replace_once(manager, old, new, "UpdateManager skip version")
+        write(root, manager_rel, manager)
+
+    hawk_rel = "app/src/main/java/com/github/tvbox/osc/util/HawkConfig.java"
+    hawk = read(root, hawk_rel)
+    if "SKIP_UPDATE_CODE" not in hawk:
+        hawk = replace_once(
+            hawk,
+            '    public static final String AUTO_UPDATE_CHECK = "auto_update_check";\n',
+            '    public static final String AUTO_UPDATE_CHECK = "auto_update_check";\n'
+            '    public static final String SKIP_UPDATE_CODE = "skip_update_code";\n',
+            "HawkConfig skip key",
+        )
+        write(root, hawk_rel, hawk)
+
+
 def patch_build_gradle(root: Path) -> None:
     rel = "app/build.gradle"
     text = read(root, rel)
@@ -771,7 +833,14 @@ def verify_mod_semantics(root: Path) -> None:
         ("full-coverage window fetch missing",
          "fetchCmsWindow(" not in view_model),
         ("grid does not advance empty filter windows",
-         "autoFilterPages < 1000" not in grid),
+         "autoFilterPages < 20000" not in grid),
+        ("window fetch lacks synchronous retry",
+         "同步补抓" not in view_model),
+        ("update dialog does not show mod revision",
+         "修订" not in read(root, "app/src/main/java/com/github/tvbox/osc/ui/dialog/UpdateDialog.java")),
+        ("update skip persistence missing",
+         "SKIP_UPDATE_CODE" not in read(root, "app/src/main/java/com/github/tvbox/osc/util/UpdateManager.java")
+         or "SKIP_UPDATE_CODE" not in read(root, "app/src/main/java/com/github/tvbox/osc/util/HawkConfig.java")),
         ("spider scan does not receive the current page",
          "loadSpiderFilteredAll(sp, categoryId, homeSourceBean.getKey(), selectedFilters, requestId, startPage)" not in view_model),
         ("built-in collection sites vanished",
@@ -800,6 +869,7 @@ def main() -> None:
     patch_source_categories_and_nav(root)
     patch_client_side_filter(root)
     patch_extra_sites(root)
+    patch_update_dialog_and_skip(root)
     patch_build_gradle(root)
     bump_mod_version_code(root)
     add_mod_files(root)

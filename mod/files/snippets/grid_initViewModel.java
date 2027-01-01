@@ -89,7 +89,7 @@
                     mGridAdapter.loadMoreComplete();
                 }
                 if (filtering && mGridAdapter != null && mGridAdapter.getData().isEmpty()
-                        && mPage <= maxPage && autoFilterPages < 1000) {
+                        && mPage <= maxPage && autoFilterPages < 20000) {
                     autoFilterPages++;
                     triggerNextPageLoad();
                 }
