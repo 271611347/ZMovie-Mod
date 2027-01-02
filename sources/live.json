@@ -3,70 +3,70 @@
     "key": "jyzy",
     "name": "金鹰┃影视",
     "api": "https://jyzyapi.com/api.php/provide/vod/",
-    "latency_ms": 114,
+    "latency_ms": 121,
     "classes": 44
   },
   {
     "key": "gszy",
     "name": "光速┃影视",
     "api": "https://api.guangsuapi.com/api.php/provide/vod/",
-    "latency_ms": 117,
+    "latency_ms": 110,
     "classes": 44
   },
   {
     "key": "hnzy",
     "name": "红牛┃影视",
     "api": "https://www.hongniuzy2.com/api.php/provide/vod/",
-    "latency_ms": 123,
+    "latency_ms": 119,
     "classes": 44
   },
   {
     "key": "wjzy",
     "name": "无尽┃影视",
     "api": "https://api.wujinapi.me/api.php/provide/vod/",
-    "latency_ms": 125,
+    "latency_ms": 184,
     "classes": 63
   },
   {
     "key": "jszy",
     "name": "极速┃影视",
     "api": "https://jszyapi.com/api.php/provide/vod/",
-    "latency_ms": 133,
+    "latency_ms": 182,
     "classes": 48
   },
   {
     "key": "sdzy",
     "name": "闪电┃影视",
     "api": "https://sdzyapi.com/api.php/provide/vod/",
-    "latency_ms": 210,
+    "latency_ms": 191,
     "classes": 59
   },
   {
     "key": "bdzy",
     "name": "百度云┃影视",
     "api": "https://api.apibdzy.com/api.php/provide/vod/",
-    "latency_ms": 226,
+    "latency_ms": 208,
     "classes": 54
   },
   {
     "key": "snzy",
     "name": "索尼┃影视",
     "api": "https://suoniapi.com/api.php/provide/vod/",
-    "latency_ms": 229,
+    "latency_ms": 115,
     "classes": 61
   },
   {
     "key": "jy2",
     "name": "金鹰2┃影视库",
     "api": "https://jinyingzy.com/api.php/provide/vod/",
-    "latency_ms": 251,
+    "latency_ms": 265,
     "classes": 44
   },
   {
     "key": "hhzy",
     "name": "火狐┃影视",
     "api": "https://hhzyapi.com/api.php/provide/vod/",
-    "latency_ms": 264,
+    "latency_ms": 260,
     "classes": 48
   }
 ]
