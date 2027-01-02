@@ -55,19 +55,27 @@
                             mGridAdapter.addData(displayList);
                         } else {
                             HashSet<String> existingKeys = new HashSet<>();
+                            HashSet<String> existingNamePics = new HashSet<>();
                             for (Movie.Video existing : mGridAdapter.getData()) {
                                 if (existing == null) continue;
                                 existingKeys.add((existing.id == null ? "" : existing.id)
                                         + "|" + (existing.name == null ? "" : existing.name));
+                                existingNamePics.add((existing.name == null ? "" : existing.name)
+                                        + "|" + (existing.pic == null ? "" : existing.pic));
                             }
                             ArrayList<Movie.Video> extra = new ArrayList<>();
                             for (Movie.Video video : displayList) {
                                 if (video == null) continue;
                                 String key = (video.id == null ? "" : video.id)
                                         + "|" + (video.name == null ? "" : video.name);
-                                if (existingKeys.add(key)) extra.add(video);
+                                String np = (video.name == null ? "" : video.name)
+                                        + "|" + (video.pic == null ? "" : video.pic);
+                                if (existingKeys.add(key) && existingNamePics.add(np)) extra.add(video);
                             }
-                            if (!extra.isEmpty()) mGridAdapter.addData(extra);
+                            if (!extra.isEmpty()) {
+                                mGridAdapter.addData(extra);
+                                showCategoryStatus("", false);
+                            }
                         }
                     }
                     mPage++;

@@ -30,3 +30,6 @@ jobs:
 
       - name: Inventory config-library CMS sites
         run: python3 scripts/probe_config.py
+
+      - name: Live probe user-reported combo
+        run: python3 scripts/probe_combo.py

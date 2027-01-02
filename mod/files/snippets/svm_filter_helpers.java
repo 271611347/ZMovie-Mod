@@ -197,7 +197,11 @@
         for (Movie.Video video : filtered) {
             if (video == null) continue;
             String key = (video.id == null ? "" : video.id) + "|" + (video.name == null ? "" : video.name);
-            if (seen.add(key)) out.add(video);
+            if (!seen.add("I|" + key)) continue;
+            // 同名同海报的重复条目（源站同片多 id）只保留一条
+            String np = (video.name == null ? "" : video.name) + "|" + (video.pic == null ? "" : video.pic);
+            if (!np.equals("|") && !seen.add("N|" + np)) continue;
+            out.add(video);
         }
     }
 
