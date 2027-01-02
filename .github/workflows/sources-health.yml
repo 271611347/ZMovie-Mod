@@ -35,6 +35,16 @@ jobs:
             echo "changed=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
+          # 源列表真的变了：自增 mod 修订号，构建出的新包 versionCode 才会比已装的高，应用内更新才会提示
+          python3 - <<'PY'
+          import json, pathlib
+          p = pathlib.Path("mod/config.json")
+          cfg = json.loads(p.read_text(encoding="utf-8"))
+          cfg["version_code_offset"] = int(cfg.get("version_code_offset", 0)) + 1
+          p.write_text(json.dumps(cfg, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+          print("bumped offset to", cfg["version_code_offset"])
+          PY
+          git add mod/config.json
           git commit -m "Refresh verified CMS sources"
           git push
           echo "changed=true" >> "$GITHUB_OUTPUT"

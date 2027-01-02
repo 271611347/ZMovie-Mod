@@ -89,7 +89,17 @@ def main() -> int:
     with ThreadPoolExecutor(max_workers=8) as pool:
         results = list(pool.map(probe, candidates))
 
-    alive = sorted([r for r in results if r["ok"]], key=lambda r: r["latency_ms"])[:KEEP]
+    prev_keys = []
+    if LIVE.is_file():
+        try:
+            prev_keys = [x.get("key") for x in json.loads(LIVE.read_text(encoding="utf-8"))]
+        except Exception:  # noqa: BLE001
+            prev_keys = []
+    order = {k: i for i, k in enumerate(prev_keys)}
+    # 上一轮已收录且仍存活的源优先保留（按原顺序），其余按延迟补位，避免延迟抖动导致列表来回翻动
+    ok_results = [r for r in results if r["ok"]]
+    ok_results.sort(key=lambda r: (0 if r["key"] in order else 1, order.get(r["key"], 0), r["latency_ms"]))
+    alive = ok_results[:KEEP]
     live_payload = [
         {
             "key": r["key"],
